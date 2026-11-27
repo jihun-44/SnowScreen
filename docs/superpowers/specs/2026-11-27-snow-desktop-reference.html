@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>눈 시안 11 · 쌓이는 양 (임시)</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:-apple-system,sans-serif}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
+  #bar{position:fixed;left:12px;top:10px;right:12px;color:#dfe8f5;font-size:13px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  button{font:inherit;padding:5px 11px;border-radius:8px;border:1px solid #8aa0c0;background:#1c2940;color:#dfe8f5;cursor:pointer}
+  button[aria-pressed="true"]{background:#dfe8f5;color:#14203a}
+</style>
+</head>
+<body>
+<div id="bar">
+  <div class="row"><b>치우기:</b>
+    <span>① <u>⌥ Option 누른 채 눈 위를 문지르기</u></span>
+    <button id="wind" data-choice="clear-wind">② 바람 불기</button>
+    <button id="melt" data-choice="clear-melt" aria-pressed="false">③ 저절로 녹기</button>
+  </div>
+  <div class="row"><b>창 이동:</b>
+    <span>살살 끌면 조금 흐름 · 확 흔들면 미끄러짐 · 휙 던지면 통째로</span>
+    <button id="heap">눈 잔뜩 쌓기</button>
+    <button id="reset">다시 시작</button>
+  </div>
+  <div class="row"><b>쌓이는 높이:</b>
+    <button data-depth="12" aria-pressed="true">얇게</button>
+    <button data-depth="20" aria-pressed="false">중간</button>
+    <button data-depth="38" aria-pressed="false">이전</button>
+  </div>
+  <div class="row"><b>바닥:</b>
+    <button data-floor="none" aria-pressed="true">안 쌓임</button>
+    <button data-floor="fade" aria-pressed="false">닿았다가 녹음</button>
+    <button data-floor="pile" aria-pressed="false">쌓임</button>
+  </div>
+</div>
+<canvas aria-label="눈이 창과 바닥에 쌓이고 치워지는 시안"></canvas>
+<script>
+const cv = document.querySelector('canvas'), g = cv.getContext('2d');
+const COL = 2, DOCK = 46, TITLE = 28, G = 700, MAXP = 7000;
+const SLIP = 5000, FLING = 24000, LIFT = 12000; // px/s²: starts sliding / whole cap goes / dropped from under it
+const FRICTION = 900, MAXSLIDE = 200;
+let floorMode = 'none', DEPTH = 12; // tallest a window's snow can get, px
+let W, H, wins, floor, flakes, lumps, drag = null, melt = false, gust = 0;
+
+// a pile: heights per column, with a ceiling that tapers at the ends and waves a little
+function surface(width, max, taper) {
+  const n = Math.floor(width / COL), p = Math.random() * 7, q = Math.random() * 7;
+  const cap = Float32Array.from({length: n}, (_, c) => {
+    const t = taper ? Math.min(1, (Math.min(c, n - 1 - c) * COL + 1) / 40) : 1;
+    return max * Math.sqrt(t * (2 - t)) * (.8 + .12 * Math.sin(c * .035 + p) + .08 * Math.sin(c * .09 + q));
+  });
+  return {h: new Float32Array(n), cap};
+}
+
+const KERNEL = [.12, .3, .45, .3, .12];
+function deposit(s, c) {
+  const h = s.h;
+  // slide downhill while the slope is steeper than snow can hold
+  for (let n = 0; n < 16; n++) {
+    if (c > 0 && h[c] - h[c - 1] > 1.2) c--;
+    else if (c < h.length - 1 && h[c] - h[c + 1] > 1.2) c++;
+    else break;
+  }
+  KERNEL.forEach((v, i) => { const k = c + i - 2; if (k >= 0 && k < h.length) h[k] = Math.max(h[k], Math.min(s.cap[k], h[k] + v)); });
+}
+const fill = (s, ratio) => { for (let c = 0; c < s.h.length; c++) s.h[c] = s.cap[c] * ratio * (.9 + .1 * Math.sin(c * .13)); };
+
+function reset() {
+  const dpr = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const mk = (x, y, w, h, name) => ({x, y, w, h, name, vx: 0, vy: 0, px: x, py: y, u: 0, off: 0, over: [0, 0], snow: surface(w, DEPTH, true)});
+  wins = [mk(W * .08, H * .42, Math.min(300, W * .42), 200, '창 1'), mk(W * .56, H * .55, Math.min(260, W * .36), 160, '창 2')];
+  floor = surface(W + COL, 32, false);
+  flakes = Array.from({length: Math.round(W * 1.5)}, () => ({x: Math.random() * W, y: Math.random() * (H - DOCK), vx: 0, vy: 20, ...grain()})); // already snowing
+  lumps = [];
+  wins.forEach(w => fill(w.snow, .35));
+  fill(floor, .2);
+}
+
+// is point hidden behind a window in front of index i?
+const covered = (x, y, i) => wins.slice(i + 1).some(w => x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h);
+
+// each kind of snow is painted once, then stamped
+function sprite(paint) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); x.translate(32, 32); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = 'round';
+  paint(x); return c;
+}
+const glow = core => x => {
+  const r = x.createRadialGradient(0, 0, 0, 0, 0, 32);
+  r.addColorStop(0, '#fff'); r.addColorStop(core, '#ffffffd0'); r.addColorStop(1, '#fff0');
+  x.fillStyle = r; x.fillRect(-32, -32, 64, 64);
+};
+const arms = (width, branches) => x => {
+  x.lineWidth = width;
+  for (let i = 0; i < 6; i++, x.rotate(Math.PI / 3)) {
+    x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -28);
+    for (const [at, len] of branches) { x.moveTo(-len, -at - len); x.lineTo(0, -at); x.lineTo(len, -at - len); }
+    x.stroke();
+  }
+};
+const SPRITES = {dot: sprite(glow(.65)), soft: sprite(glow(.25)), star: sprite(arms(6, [])), crystal: sprite(arms(3.5, [[11, 7], [20, 5]]))};
+const SIZE = {dot: z => .8 + z * 1.3, soft: z => 2 + z * 2.8, star: z => 3 + z * 2.5, crystal: z => 4.5 + z * 4.5};
+
+function stamp(kind, x, y, size, angle) {
+  if (!angle) return g.drawImage(SPRITES[kind], x - size / 2, y - size / 2, size, size);
+  g.save(); g.translate(x, y); g.rotate(angle); g.drawImage(SPRITES[kind], -size / 2, -size / 2, size, size); g.restore();
+}
+
+// z = depth: far flakes are small, faint and slow; near ones big, bright and fast
+function grain() {
+  const z = Math.random() ** 1.6;
+  const roll = Math.random();
+  const kind = z > .5 && roll < .3 ? 'crystal' : z > .3 && roll < .45 ? 'star' : z > .35 && roll < .75 ? 'soft' : 'dot';
+  const slow = kind === 'crystal' || kind === 'star' ? .8 : 1; // flat flakes float
+  return {z, kind, r: .45 + z * 1.5, fall: (16 + z * 48 + Math.random() * 10) * slow, ph: Math.random() * 7, fq: .8 + Math.random() * 1.8, spin: (Math.random() - .5) * 1.4};
+}
+// one breeze for everyone, rising and dying, with slow eddies across the height
+const breeze = (y, s) => 20 * Math.sin(s / 5.3) + 13 * Math.sin(s / 1.9 + 1.3) + 7 * Math.sin(s / .73 + 4) + 12 * Math.sin(y / 95 + s / 1.4);
+
+function puff(x, y, vx, vy) {
+  if (flakes.length < MAXP) flakes.push({x, y, vx, vy, loose: true, ...grain(), kind: 'dot'});
+}
+
+// a clod of snow; m (column height units) is conserved, so more snow means bigger clods
+function lump(x, y, m, vx, vy, wait) {
+  const r = Math.sqrt(m * COL / Math.PI);
+  const bits = Array.from({length: Math.min(36, 6 + m / 3 | 0)}, () => {
+    const a = Math.random() * 7, d = Math.sqrt(Math.random()) * 1.1;
+    return [Math.cos(a) * d, Math.sin(a) * d * .75, 1.5 + Math.random() * 2.5];
+  });
+  lumps.push({x, y, m, r, vx, vy, wait, bits, age: 0});
+}
+
+// break the whole cap into clods that let go one after another instead of all at once
+function crumble(w, vx, vy, spread) {
+  const h = w.snow.h;
+  for (let c = 0; c < h.length;) {
+    const n = 3 + Math.random() * 4 | 0;
+    let m = 0;
+    for (let k = c; k < Math.min(h.length, c + n); k++) { m += h[k]; h[k] = 0; }
+    if (m > 3) lump(w.x + (c + n / 2) * COL, w.y - m / n / 2, m, vx + (Math.random() - .5) * 24, vy, Math.random() * spread);
+    c += n;
+  }
+}
+
+// the cap slides across the window; what passes an edge is poured off by shed()
+function slide(w, dt) {
+  if (!w.u && Math.abs(w.off) < 1) return;
+  const h = w.snow.h, n = h.length;
+  w.off += w.u * dt / COL;
+  const k = Math.max(-n, Math.min(n, Math.trunc(w.off)));
+  w.off -= Math.trunc(w.off);
+  if (k > 0) { for (let c = n - k; c < n; c++) w.over[1] += h[c]; h.copyWithin(k, 0, n - k); h.fill(0, 0, k); }
+  if (k < 0) { for (let c = 0; c < -k; c++) w.over[0] += h[c]; h.copyWithin(0, -k); h.fill(0, n + k); }
+  if (k) slump(h, 0, n - 1, 3);
+  w.u = Math.sign(w.u) * Math.max(0, Math.abs(w.u) - FRICTION * dt);
+}
+
+// any movement at all lets a little go: the cap lags behind, and the rims crumble
+function creep(w, dx, dist) {
+  if (!dist) return;
+  const h = w.snow.h, n = h.length, part = Math.min(.5, dist * .0008);
+  w.off -= dx * .1 / COL;
+  for (let d = 0; d < Math.min(24, n); d++)
+    for (const side of [0, 1]) {
+      const c = side ? n - 1 - d : d, out = h[c] * part;
+      h[c] -= out; w.over[side] += out;
+    }
+}
+
+// there is no wall at the window's edge: snow piled steeper than it can hold there flows over
+function shed(w, dt) {
+  const h = w.snow.h, n = h.length;
+  let flowed = false;
+  for (let side = 0; side < 2; side++)
+    for (let d = 0; d < Math.min(24, n); d++) {
+      const c = side ? n - 1 - d : d, extra = h[c] - (7 + d * 2.2) * DEPTH / 38;
+      if (extra <= 0) continue;
+      const out = extra * Math.min(1, dt * 7);
+      h[c] -= out; w.over[side] += out; flowed = true;
+    }
+  if (flowed) slump(h, 0, n - 1, 1);
+  w.over.forEach((m, side) => {
+    for (; m >= 1.3; m -= 1.3)
+      if (flakes.length < MAXP)
+        flakes.push({...grain(), kind: 'dot', loose: true,
+          x: side ? w.x + w.w + 1 + Math.random() * 5 : w.x - 1 - Math.random() * 5, y: w.y - Math.random() * 6,
+          vx: w.vx * .4 + (side ? 1 : -1) * (8 + Math.random() * 30), vy: Math.random() * 30});
+    w.over[side] = m;
+  });
+}
+
+// let steep steps collapse into a slope without losing any snow
+function slump(h, a, b, passes) {
+  for (let pass = 0; pass < passes; pass++)
+    for (let k = a; k < b; k++) {
+      const d = h[k] - h[k + 1], extra = Math.abs(d) - 1.6;
+      if (extra > 0) { h[k] -= Math.sign(d) * extra / 2; h[k + 1] += Math.sign(d) * extra / 2; }
+    }
+}
+
+// height change per px around a column; positive means it rises to the right
+const slopeAt = (h, c) => (h[Math.min(h.length - 1, c + 4)] - h[Math.max(0, c - 4)]) / (8 * COL);
+
+// a grain riding the slope toward an edge; false once it has settled, true while it is still moving
+function ride(f, dt) {
+  const w = f.on, h = w.snow.h;
+  f.v = (f.v + (f.dir * 70 - slopeAt(h, Math.floor(f.at / COL)) * 450) * dt) * Math.exp(-1.4 * dt);
+  f.at += f.v * dt;
+  if (f.at < 0 || f.at >= h.length * COL) { // over the edge: fall from here
+    f.x = f.at < 0 ? w.x - 2 : w.x + w.w + 2; f.vx = f.v; f.vy = 15; f.on = null;
+    return true;
+  }
+  const c = Math.floor(f.at / COL);
+  f.x = w.x + f.at; f.y = w.y - h[c] - 1;
+  if ((f.t -= dt) > 0) return true;
+  deposit(w.snow, c);
+  return false;
+}
+
+// put a clod's snow onto a pile and let it slump to a natural slope
+function land(s, c, l, y) {
+  const h = s.h, half = Math.max(3, Math.round(l.r * 1.4 / COL));
+  const lo = Math.max(0, c - half), hi = Math.min(h.length - 1, c + half);
+  const weight = k => 1 + Math.cos(Math.PI * (k - c) / (half + 1));
+  let total = 0;
+  for (let k = lo; k <= hi; k++) total += weight(k);
+  for (let k = lo; k <= hi; k++) h[k] += l.m * weight(k) / total;
+  const a = Math.max(0, lo - half), b = Math.min(h.length - 1, hi + half);
+  slump(h, a, b, 8);
+  // shortcut: an overfull pile just drops the excess, spill it onward if that ever shows
+  for (let k = a; k <= b; k++) h[k] = Math.min(h[k], s.cap[k] * 1.3 + 4);
+  for (let n = Math.min(14, l.r); n > 0; n--)
+    flakes.push({...grain(), x: l.x + (Math.random() - .5) * l.r * 2, y, vx: (Math.random() - .5) * 90, vy: -30 - Math.random() * 60, loose: true, ghost: .45, kind: 'dot', z: .3});
+}
+
+// take snow off one column and throw it as particles
+function scrape(s, c, x, base, amount, vx, vy) {
+  const cut = Math.min(s.h[c], amount);
+  if (cut <= 0) return;
+  s.h[c] -= cut;
+  for (let n = cut / 3; n > Math.random(); n--)
+    puff(x, base - s.h[c] - Math.random() * cut, vx + (Math.random() - .5) * 90, vy - Math.random() * 70);
+}
+
+const surfaces = () => [{s: floor, x: 0, y: H - DOCK, i: -1}, ...wins.map((w, i) => ({s: w.snow, x: w.x, y: w.y, i}))];
+
+function sweep(mx, my, dx) {
+  const R = 26;
+  for (const {s, x, y, i} of surfaces())
+    for (let c = 0; c < s.h.length; c++) {
+      const sx = x + c * COL, d = Math.abs(sx - mx);
+      if (d > R || covered(sx, y - 1, i)) continue;
+      const bottom = my + Math.sqrt(R * R - d * d); // lowest point of the brush circle
+      const top = y - s.h[c];
+      if (bottom > top && my - R < y) scrape(s, c, sx, y, bottom - top, dx * 8, -20);
+    }
+}
+
+function step(dt, t) {
+  for (const w of wins) {
+    const k = Math.min(1, dt * 12);
+    const vx = w.vx + ((w.x - w.px) / dt - w.vx) * k, vy = w.vy + ((w.y - w.py) / dt - w.vy) * k;
+    const acc = Math.hypot(vx - w.vx, vy - w.vy) / dt;
+    const ax = (vx - w.vx) / dt, ay = (vy - w.vy) / dt;
+    if (Math.abs(ax) > FLING || ay > LIFT) { crumble(w, w.vx, w.vy, .12); w.u = 0; }
+    else if (acc > SLIP) // inertia: only the part of the jolt that friction can't hold
+      w.u = Math.max(-MAXSLIDE, Math.min(MAXSLIDE, w.u - (vx - w.vx) * (1 - SLIP / acc)));
+    w.vx = vx; w.vy = vy;
+    creep(w, w.x - w.px, Math.hypot(w.x - w.px, w.y - w.py));
+    slide(w, dt);
+    shed(w, dt);
+  }
+  if (gust > 0) {
+    gust -= dt;
+    for (const {s, x, y} of surfaces())
+      for (let c = 0; c < s.h.length; c++)
+        if (Math.random() < dt * 14) scrape(s, c, x + c * COL, y, 6, 220 + Math.random() * 200, -60);
+  }
+  if (melt) for (const {s} of surfaces())
+    for (let c = 0; c < s.h.length; c++) s.h[c] = Math.max(Math.min(s.h[c], s.cap[c] * .25), s.h[c] - 4 * dt);
+
+  let airborne = 0;
+  for (const f of flakes) if (!f.loose) airborne++;
+  for (let n = dt * W * .6; n > Math.random() && airborne < W * 1.5; n--, airborne++)
+    flakes.push({x: Math.random() * (W + 120) - 60, y: -5 - Math.random() * 30, vx: 0, vy: 20, ...grain()});
+
+  lumps = lumps.filter(l => {
+    if ((l.wait -= dt) > 0) return true;
+    l.age += dt;
+    const oy = l.y + l.r * .5;
+    l.vy = Math.min(l.vy + G * dt, 520); l.vx *= Math.exp(-.5 * dt);
+    if (gust > 0) l.vx += 400 * dt;
+    l.x += l.vx * dt; l.y += l.vy * dt;
+    const bottom = l.y + l.r * .5;
+    for (let i = wins.length - 1; i >= 0; i--) {
+      const w = wins[i], c = Math.floor((l.x - w.x) / COL);
+      if (c < 0 || c >= w.snow.h.length) continue;
+      const top = w.snow.h[c];
+      if (l.vy > 0 && oy <= w.py - top && bottom >= w.y - top && !covered(l.x, w.y - 1, i)) { land(w.snow, c, l, w.y - top); return false; }
+    }
+    const c = Math.floor(l.x / COL);
+    if (c >= 0 && c < floor.h.length && bottom >= H - DOCK - floor.h[c]) { land(floor, c, l, H - DOCK - floor.h[c]); return false; }
+    return l.y < H && l.x > -80 && l.x < W + 80;
+  });
+
+  flakes = flakes.filter(f => {
+    if (f.on) {
+      if (gust <= 0 && wins.includes(f.on)) return ride(f, dt);
+      f.on = null;
+    }
+    const oy = f.y;
+    const s = t / 1000, wind = breeze(f.y, s) * (.35 + f.z), sway = Math.sin(s * f.fq + f.ph);
+    if (f.loose) {
+      f.vy = Math.min(f.vy + G * dt, 90 + f.fall * 2.6);
+      f.vx += (wind + sway * 25 - f.vx) * Math.min(1, dt * 1.8);
+    } else {
+      const k = Math.min(1, dt * 2.5);
+      f.vx += (wind + sway * (8 + f.z * 18) - f.vx) * k;
+      f.vy += (f.fall * (1 + .3 * Math.cos(s * f.fq * 1.7 + f.ph)) - f.vy) * k;
+    }
+    if (gust > 0) f.vx += 700 * dt;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.x < -80 || f.x > W + 80) return false;
+    if (f.ghost !== undefined) return (f.ghost -= dt) > 0;
+    if (gust > 0) return f.y < H;
+    for (let i = wins.length - 1; i >= 0; i--) {
+      const w = wins[i], c = Math.floor((f.x - w.x) / COL);
+      if (c < 0 || c >= w.snow.h.length) continue;
+      const top = w.snow.h[c];
+      if (oy <= w.py - top && f.y >= w.y - top && !covered(f.x, w.y - 1, i)) {
+        // the fuller or steeper the spot, the more likely the grain slides on instead of staying
+        const full = top / w.snow.cap[c], steep = Math.abs(slopeAt(w.snow.h, c)) > .35 && full > .3;
+        if (Math.random() < (steep ? .8 : (full - .45) / .35)) {
+          const at = f.x - w.x, dir = at < w.w / 2 ? -1 : 1;
+          Object.assign(f, {on: w, at, dir, v: dir * 25, t: 6, loose: true, y: w.y - top - 1});
+          return true;
+        }
+        if (f.loose || Math.random() < .5) deposit(w.snow, c); // fresh snow settles at half speed
+        return false;
+      }
+    }
+    const c = Math.floor(f.x / COL);
+    if (c >= 0 && c < floor.h.length && f.y >= H - DOCK - floor.h[c]) { if (Math.random() < .5) deposit(floor, c); return false; } // the floor fills at half speed
+    return f.y < H;
+  });
+  if (floorMode === 'none') floor.h.fill(0);
+  if (floorMode === 'fade') for (let c = 0; c < floor.h.length; c++) floor.h[c] = Math.max(0, floor.h[c] - 3 * dt);
+  for (const w of wins) { w.px = w.x; w.py = w.y; }
+}
+
+function pile(s, x, y) {
+  const h = s.h, n = h.length;
+  // average neighbours for drawing only, so the outline has no teeth
+  const at = c => { let sum = 0; for (let k = -3; k <= 3; k++) sum += h[Math.max(0, Math.min(n - 1, c + k))]; return sum / 7; };
+  let max = 0;
+  g.beginPath(); g.moveTo(x, y + 1);
+  for (let c = 0; c < n; c += 2) {
+    const v = at(c), next = at(Math.min(n - 1, c + 2)); max = Math.max(max, v);
+    g.quadraticCurveTo(x + c * COL, y - v, x + (c + 1) * COL, y - (v + next) / 2);
+  }
+  g.lineTo(x + n * COL, y + 1); g.closePath();
+  if (max < .3) return;
+  const shade = g.createLinearGradient(0, y - max, 0, y);
+  shade.addColorStop(0, '#fff'); shade.addColorStop(1, '#cfdcf0');
+  g.fillStyle = shade; g.fill();
+}
+
+function draw() {
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0f1a30'); sky.addColorStop(1, '#2b4166');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  pile(floor, 0, H - DOCK);
+  for (const l of lumps) {
+    const open = 1 + l.age * 1.6, tall = open * (1 + Math.min(.8, l.age * 2));
+    g.globalAlpha = Math.max(.55, 1 - l.age * .5);
+    for (const [dx, dy, size] of l.bits) stamp('dot', l.x + dx * l.r * open, l.y + dy * l.r * tall, size);
+  }
+  const flake = f => {
+    g.globalAlpha = .35 + .65 * f.z;
+    const spins = f.kind === 'crystal' || f.kind === 'star';
+    stamp(f.kind, f.x, f.y, SIZE[f.kind](f.z), spins && f.ph + performance.now() / 1000 * f.spin);
+  };
+  for (const f of flakes) if (!f.on) flake(f);
+  g.globalAlpha = 1;
+  for (const w of wins) {
+    g.fillStyle = '#9aa7bd'; g.beginPath(); g.roundRect(w.x, w.y, w.w, w.h, 8); g.fill();
+    g.fillStyle = '#7f8da6'; g.fillRect(w.x, w.y + TITLE, w.w, 1);
+    g.fillStyle = '#ff5f57'; g.beginPath(); g.arc(w.x + 15, w.y + 14, 6, 0, 7); g.fill();
+    g.fillStyle = '#17202f'; g.font = '13px -apple-system'; g.fillText(w.name, w.x + 32, w.y + 19);
+    pile(w.snow, w.x, w.y);
+    for (const f of flakes) if (f.on === w) flake(f); // grains riding this cap
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = '#0a1120cc'; g.fillRect(W * .2, H - DOCK, W * .6, DOCK);
+  g.fillStyle = '#8aa0c0'; g.font = '12px -apple-system'; g.fillText('Dock', W / 2 - 14, H - 18);
+}
+
+cv.onpointerdown = e => {
+  if (e.altKey) return;
+  for (let i = wins.length - 1; i >= 0; i--) {
+    const w = wins[i], dx = e.clientX - w.x, dy = e.clientY - w.y;
+    if (dx < 0 || dx > w.w || dy < 0 || dy > w.h) continue;
+    if (Math.hypot(dx - 15, dy - 14) < 10) { crumble(w, 0, 0, .35); wins.splice(i, 1); return; }
+    wins.splice(i, 1); wins.push(w);
+    if (dy <= TITLE) { drag = {w, dx, dy}; cv.setPointerCapture(e.pointerId); }
+    return;
+  }
+};
+cv.onpointermove = e => {
+  if (e.altKey) sweep(e.clientX, e.clientY, e.movementX);
+  else if (drag) { drag.w.x = e.clientX - drag.dx; drag.w.y = Math.max(0, e.clientY - drag.dy); }
+};
+cv.onpointerup = cv.onpointercancel = () => drag = null;
+document.querySelectorAll('[data-floor]').forEach(b => b.addEventListener('click', () => {
+  floorMode = b.dataset.floor;
+  document.querySelectorAll('[data-floor]').forEach(o => o.setAttribute('aria-pressed', o === b));
+}));
+document.querySelectorAll('[data-depth]').forEach(b => b.addEventListener('click', () => {
+  DEPTH = +b.dataset.depth; reset();
+  document.querySelectorAll('[data-depth]').forEach(o => o.setAttribute('aria-pressed', o === b));
+}));
+document.getElementById('wind').addEventListener('click', () => gust = 2.5);
+document.getElementById('melt').addEventListener('click', e => { melt = !melt; e.currentTarget.setAttribute('aria-pressed', melt); });
+document.getElementById('heap').onclick = () => { wins.forEach(w => fill(w.snow, 1)); fill(floor, 1); };
+document.getElementById('reset').onclick = reset;
+addEventListener('resize', reset);
+
+reset();
+let last = performance.now();
+requestAnimationFrame(function loop(t) {
+  const dt = Math.min(.033, Math.max(.001, (t - last) / 1000)); last = t;
+  step(dt, t); draw(); requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
