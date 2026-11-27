@@ -28,6 +28,7 @@ public struct SnowWindow: Sendable {
     public internal(set) var frame: Rect
     public internal(set) var pile: Pile
     var previous: SIMD2<Float>
+    var isUnderMenuBar = false            // no room above it, so it catches nothing
     var velocity = SIMD2<Float>.zero
     var slideSpeed: Float = 0
     var slideOffset: Float = 0
@@ -79,23 +80,13 @@ public struct SnowWorld: Sendable {
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
     var rng: SplitMix64
+    var stash: [SnowWindow] = []          // snow of windows that are away, oldest first
+    var isSettling = false
 
     public init(width: Float, height: Float, topInset: Float, seed: UInt64) {
         (self.width, self.height, self.topInset) = (width, height, topInset)
         rng = SplitMix64(seed: seed)
         fillSky()
-    }
-
-    public mutating func sync(_ snapshots: [WindowSnapshot], spaceChanged: Bool = false) {
-        windows = snapshots.map { snapshot in
-            guard var window = windows.first(where: { $0.id == snapshot.id }) else {
-                let pile = Pile(width: snapshot.frame.w, depth: Snow.depth, rng: &rng)
-                return SnowWindow(id: snapshot.id, frame: snapshot.frame, pile: pile,
-                                  previous: SIMD2(snapshot.frame.x, snapshot.frame.y))
-            }
-            window.frame = snapshot.frame
-            return window
-        }
     }
 
     public mutating func step(dt: Float) {

@@ -9,7 +9,8 @@ extension SnowWorld {
         let acceleration = hypot(change.x, change.y) / dt
 
         if abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
-            crumble(window: i, velocity: window.velocity, spread: 0.12)
+            // from where the window was: the snow is left behind, even when the window teleports
+            crumble(window: i, velocity: window.velocity, spread: 0.12, from: window.previous)
             window.pile = windows[i].pile
             window.slideSpeed = 0
         } else if acceleration > Snow.slip {
@@ -25,8 +26,8 @@ extension SnowWorld {
     }
 
     /// Breaks the whole cap into clods that let go one after another instead of all at once.
-    mutating func crumble(window i: Int, velocity: SIMD2<Float>, spread: Float) {
-        let frame = windows[i].frame
+    mutating func crumble(window i: Int, velocity: SIMD2<Float>, spread: Float, from origin: SIMD2<Float>? = nil) {
+        let origin = origin ?? SIMD2(windows[i].frame.x, windows[i].frame.y)
         let count = windows[i].pile.h.count
         var c = 0
         while c < count {
@@ -37,8 +38,8 @@ extension SnowWorld {
                 windows[i].pile.h[k] = 0
             }
             if mass > 3 {
-                let position = SIMD2(frame.x + (Float(c) + Float(n) / 2) * Pile.column,
-                                     frame.y - mass / Float(n) / 2)
+                let position = SIMD2(origin.x + (Float(c) + Float(n) / 2) * Pile.column,
+                                     origin.y - mass / Float(n) / 2)
                 let drift = SIMD2(velocity.x + (rng.unit() - 0.5) * 24, velocity.y)
                 addLump(at: position, mass: mass, velocity: drift, wait: rng.unit() * spread)
             }
@@ -115,7 +116,7 @@ extension SnowWorld {
         for i in windows.indices.reversed() {
             let window = windows[i]
             let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
-            guard c >= 0, c < window.pile.h.count else { continue }
+            guard !window.isUnderMenuBar, c >= 0, c < window.pile.h.count else { continue }
             let top = window.pile.h[c]
             guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
                   !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }
