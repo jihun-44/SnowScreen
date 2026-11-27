@@ -19,12 +19,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var lastTime: CFTimeInterval?
     private var lastCursor: SIMD2<Float>?
     private var pauses: Set<String> = []   // why nothing should run: sleep, screen, lock
-    private var isHidingForFullScreen = false
+    private var isResting = false
     private var spaceChanged = false
     private var polling = WindowPolling()
     private var amount = UserDefaults.standard.string(forKey: "amount").flatMap(SnowAmount.init) ?? .normal
     private var amountItems: [NSMenuItem] = []
     private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
+    private let lowPowerItem = NSMenuItem(title: "저전력 모드라 쉬는 중", action: nil, keyEquivalent: "")
     private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
@@ -43,6 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         makeMenu()
         observe()
         start()
+        powerStateChanged()
     }
 
     private func makeWindow() {
@@ -63,6 +65,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "snowflake", accessibilityDescription: "눈 오는 화면")
         let menu = NSMenu()
         menu.autoenablesItems = false
+        lowPowerItem.isEnabled = false
+        lowPowerItem.isHidden = true
+        menu.addItem(lowPowerItem)
         for item in [toggleItem, blowItem] {
             item.target = self
             menu.addItem(item)
@@ -109,6 +114,17 @@ final class AppController: NSObject, NSApplicationDelegate {
                                 name: Notification.Name("com.apple.screenIsLocked"), object: nil)
         distributed.addObserver(self, selector: #selector(didUnlock),
                                 name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
+        // posted on any thread, so hop to the main queue
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.powerStateChanged() }
+        }
+    }
+
+    private func powerStateChanged() {
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        lowPowerItem.isHidden = !low
+        if low { pause("power") } else { resume("power") }
     }
 
     // MARK: running
@@ -151,6 +167,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// The screen without the menu bar and the Dock, in the snow's top-left coordinates.
+    private func usableArea(of screen: NSScreen) -> Rect {
+        let visible = screen.visibleFrame
+        return Rect(x: Float(visible.minX - screen.frame.minX), y: Float(screen.frame.maxY - visible.maxY),
+                    w: Float(visible.width), h: Float(visible.height))
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         guard var world, let screen else { return }
         self.world = nil          // hand over, so the arrays are changed in place rather than copied
@@ -162,19 +185,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         if polling.shouldRead(at: link.timestamp, mouseDown: NSEvent.pressedMouseButtons != 0) {
             let windows = WindowList.current(excludingPID: getpid())
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
-            if WindowList.hasFullScreen(windows, screen: bounds) {
-                if !isHidingForFullScreen { present(nil) }
-                isHidingForFullScreen = true
+            // nothing to show: a full-screen window, or windows covering everything snow could be seen on
+            if WindowList.hasFullScreen(windows, screen: bounds)
+                || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset) {
+                if !isResting { present(nil) }
+                isResting = true
             } else {
-                // coming back from full screen is not a jolt
-                if isHidingForFullScreen { world.settle() }
-                isHidingForFullScreen = false
+                // coming back from a rest is not a jolt
+                if isResting { world.settle() }
+                isResting = false
                 if elapsed > 0.5 { world.settle() }   // nor is a gap: a hidden view, a stall
                 world.sync(windows, spaceChanged: spaceChanged)
                 spaceChanged = false
             }
         }
-        if isHidingForFullScreen { return }
+        if isResting { return }
         let rate = frameRate(quick: polling.isQuick(at: link.timestamp))
         if link.preferredFrameRateRange.preferred != rate.preferred { link.preferredFrameRateRange = rate }
 

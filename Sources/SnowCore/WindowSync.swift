@@ -26,6 +26,30 @@ public enum WindowList {
         return parse(raw, excludingPID: excludingPID)
     }
 
+    /// True when nothing would be seen: windows cover the whole usable area and no window top
+    /// that can hold snow shows. `windows` is back to front.
+    public static func hidesAllSnow(_ windows: [WindowSnapshot], usable: Rect, topInset: Float) -> Bool {
+        func hidden(_ p: SIMD2<Float>, from index: Int) -> Bool {
+            windows[index...].contains { $0.frame.contains(p) }
+        }
+        guard !windows.isEmpty else { return false }
+        // inset by 12pt: tiled windows may keep a thin margin to the screen edge
+        let inner = Rect(x: usable.x + 12, y: usable.y + 12, w: usable.w - 24, h: usable.h - 24)
+        for column in 0...24 {
+            for row in 0...16 {
+                let point = SIMD2(inner.x + inner.w * Float(column) / 24, inner.y + inner.h * Float(row) / 16)
+                if !hidden(point, from: 0) { return false }
+            }
+        }
+        for (i, window) in windows.enumerated() where window.frame.y > topInset + 1 {
+            let left = max(window.frame.x, usable.x), right = min(window.frame.x + window.frame.w, usable.x + usable.w)
+            for x in stride(from: left + 1, to: right, by: 20) where !hidden(SIMD2(x, window.frame.y - 1), from: i + 1) {
+                return false
+            }
+        }
+        return true
+    }
+
     public static func hasFullScreen(_ windows: [WindowSnapshot], screen: Rect) -> Bool {
         windows.contains { window in
             let f = window.frame
