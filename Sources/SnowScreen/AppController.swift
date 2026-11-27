@@ -1,10 +1,11 @@
 import AppKit
+import ServiceManagement
 import SnowCore
 import SnowRender
 
 /// Owns the overlay window and the menu bar item, and drives the snow once per frame.
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var device: MTLDevice!
     private var queue: MTLCommandQueue!
     private var renderer: Renderer!
@@ -26,6 +27,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var amountItems: [NSMenuItem] = []
     private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
     private let lowPowerItem = NSMenuItem(title: "저전력 모드라 쉬는 중", action: nil, keyEquivalent: "")
+    private let loginItem = NSMenuItem(title: "맥 켤 때 자동 실행", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
@@ -45,6 +47,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         observe()
         start()
         powerStateChanged()
+        enableLaunchAtLoginOnce()
     }
 
     private func makeWindow() {
@@ -76,6 +79,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         pileItem.target = self
         pileItem.state = pilesSnow ? .on : .off
         menu.addItem(pileItem)
+        loginItem.target = self
+        menu.addItem(loginItem)
+        menu.delegate = self
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -259,6 +265,48 @@ final class AppController: NSObject, NSApplicationDelegate {
         world?.amount = choice
         UserDefaults.standard.set(raw, forKey: "amount")
         for item in amountItems { item.state = item === sender ? .on : .off }
+    }
+
+    // MARK: launch at login
+
+    /// On by default; after the first success the user's own choice (here or in System Settings) stands.
+    private func enableLaunchAtLoginOnce() {
+        guard !UserDefaults.standard.bool(forKey: "setUpLaunchAtLogin") else { return }
+        if setLaunchAtLogin(true) == nil { UserDefaults.standard.set(true, forKey: "setUpLaunchAtLogin") }
+    }
+
+    @discardableResult
+    private func setLaunchAtLogin(_ on: Bool) -> Error? {
+        var failure: Error?
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            failure = error
+        }
+        NSLog("SnowScreen: launch at login %d, status %ld, error %@", on ? 1 : 0,
+              SMAppService.mainApp.status.rawValue, failure?.localizedDescription ?? "none")
+        refreshLoginItem()
+        return failure
+    }
+
+    /// A dash means macOS is waiting for the user to allow it in System Settings.
+    private func refreshLoginItem() {
+        switch SMAppService.mainApp.status {
+        case .enabled: loginItem.state = .on
+        case .requiresApproval: loginItem.state = .mixed
+        default: loginItem.state = .off
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { refreshLoginItem() }
+
+    @objc private func toggleLaunchAtLogin() {
+        if SMAppService.mainApp.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        } else if let error = setLaunchAtLogin(SMAppService.mainApp.status != .enabled) {
+            NSApp.activate()
+            NSAlert(error: error).runModal()
+        }
     }
 
     // MARK: system events
