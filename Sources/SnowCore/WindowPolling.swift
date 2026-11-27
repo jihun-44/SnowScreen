@@ -13,7 +13,7 @@ public struct WindowPolling: Sendable {
 
     public mutating func shouldRead(at now: Double, mouseDown: Bool) -> Bool {
         if mouseDown { quickUntil = now + 0.5 }
-        guard now < quickUntil || now - lastRead >= 0.099 else { return false }
+        guard now < quickUntil || now - lastRead >= 0.199 else { return false }
         lastRead = now
         return true
     }

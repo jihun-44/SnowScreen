@@ -9,10 +9,10 @@ private func reads(_ polling: inout WindowPolling, from: Double, seconds: Double
     return count
 }
 
-@Test func idleScreenIsReadTenTimesASecond() {
+@Test func idleScreenIsReadFiveTimesASecond() {
     var polling = WindowPolling()
     let count = reads(&polling, from: 100, seconds: 1, mouseDown: false)
-    #expect((9...11).contains(count))
+    #expect((4...6).contains(count))
 }
 
 @Test func draggingIsReadEveryFrame() {
@@ -27,7 +27,7 @@ private func reads(_ polling: inout WindowPolling, from: Double, seconds: Double
     let justAfter = reads(&polling, from: 101, seconds: 0.4, mouseDown: false)
     let later = reads(&polling, from: 102, seconds: 1, mouseDown: false)
     #expect(justAfter == 24)
-    #expect(later <= 11)
+    #expect(later <= 6)
 }
 
 @Test func forcedReadHappensAtOnce() {
