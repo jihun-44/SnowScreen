@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "SnowCore"),
         .target(name: "SnowRender", dependencies: ["SnowCore"]),
+        .executableTarget(name: "SnowScreen", dependencies: ["SnowCore", "SnowRender"]),
         .testTarget(name: "SnowCoreTests", dependencies: ["SnowCore"]),
         .testTarget(name: "SnowRenderTests", dependencies: ["SnowCore", "SnowRender"]),
     ]

@@ -1,0 +1,211 @@
+import AppKit
+import SnowCore
+import SnowRender
+
+/// Owns the overlay window and the menu bar item, and drives the snow once per frame.
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate {
+    private var device: MTLDevice!
+    private var queue: MTLCommandQueue!
+    private var renderer: Renderer!
+    private var window: NSWindow!
+    private var view: OverlayView!
+    private var statusItem: NSStatusItem!
+    private let toggleItem = NSMenuItem(title: "눈 끄기", action: #selector(toggle), keyEquivalent: "")
+    private let blowItem = NSMenuItem(title: "눈 날리기", action: #selector(blow), keyEquivalent: "")
+
+    private var world: SnowWorld?          // nil while the snow is off
+    private var link: CADisplayLink?
+    private var lastTime: CFTimeInterval?
+    private var lastCursor: SIMD2<Float>?
+    private var pauses: Set<String> = []   // why nothing should run: sleep, screen, lock
+    private var isHidingForFullScreen = false
+    private var spaceChanged = false
+
+    /// The primary display: CoreGraphics window coordinates start at its top-left corner.
+    private var screen: NSScreen? { NSScreen.screens.first }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let renderer = try? Renderer(device: device, pixelFormat: .bgra8Unorm)
+        else {
+            NSLog("SnowScreen: Metal is not available")
+            NSApp.terminate(nil)
+            return
+        }
+        (self.device, self.queue, self.renderer) = (device, queue, renderer)
+        makeWindow()
+        makeMenu()
+        observe()
+        start()
+    }
+
+    private func makeWindow() {
+        window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.isReleasedWhenClosed = false
+        view = OverlayView(device: device)
+        window.contentView = view
+    }
+
+    private func makeMenu() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "snowflake", accessibilityDescription: "눈 오는 화면")
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for item in [toggleItem, blowItem] {
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = menu
+    }
+
+    private func observe() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let events: [(NotificationCenter, Notification.Name, Selector)] = [
+            (workspace, NSWorkspace.willSleepNotification, #selector(willSleep)),
+            (workspace, NSWorkspace.didWakeNotification, #selector(didWake)),
+            (workspace, NSWorkspace.screensDidSleepNotification, #selector(screensDidSleep)),
+            (workspace, NSWorkspace.screensDidWakeNotification, #selector(screensDidWake)),
+            (workspace, NSWorkspace.activeSpaceDidChangeNotification, #selector(didChangeSpace)),
+            (.default, NSApplication.didChangeScreenParametersNotification, #selector(didChangeScreen)),
+        ]
+        for (center, name, selector) in events {
+            center.addObserver(self, selector: selector, name: name, object: nil)
+        }
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(self, selector: #selector(didLock),
+                                name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        distributed.addObserver(self, selector: #selector(didUnlock),
+                                name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
+    }
+
+    // MARK: running
+
+    private func start() {
+        guard makeWorld() else { return }
+        window.orderFrontRegardless()
+        view.fitDrawable()
+        let link = view.displayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.isPaused = !pauses.isEmpty
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        world = nil
+        window.orderOut(nil)
+    }
+
+    /// Fits the window to the screen and starts the snow over.
+    private func makeWorld() -> Bool {
+        guard let screen else { return false }
+        window.setFrame(screen.frame, display: false)
+        world = SnowWorld(width: Float(screen.frame.width), height: Float(screen.frame.height),
+                          topInset: Float(screen.frame.maxY - screen.visibleFrame.maxY),
+                          seed: UInt64.random(in: .min ... .max))
+        lastTime = nil
+        lastCursor = nil
+        return true
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard var world, let screen else { return }
+        self.world = nil          // hand over, so the arrays are changed in place rather than copied
+        defer { self.world = world }
+
+        let elapsed = lastTime.map { link.timestamp - $0 } ?? 1 / 60
+        lastTime = link.timestamp
+
+        let windows = WindowList.current(excludingPID: getpid())
+        let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
+        if WindowList.hasFullScreen(windows, screen: bounds) {
+            if !isHidingForFullScreen { present(nil) }
+            isHidingForFullScreen = true
+            return
+        }
+        // after any gap (full screen, hidden view, a stall) carry on without treating it as motion
+        if isHidingForFullScreen || elapsed > 0.5 { world.settle() }
+        isHidingForFullScreen = false
+
+        world.sync(windows, spaceChanged: spaceChanged)
+        spaceChanged = false
+
+        let mouse = NSEvent.mouseLocation
+        let cursor = SIMD2(Float(mouse.x - screen.frame.minX), Float(screen.frame.maxY - mouse.y))
+        if NSEvent.modifierFlags.contains(.option), let last = lastCursor, last != cursor {
+            world.sweep(at: cursor, dx: cursor.x - last.x)
+        }
+        lastCursor = cursor
+
+        world.step(dt: Float(min(max(elapsed, 0.001), 0.033)))
+        present(world)
+    }
+
+    /// Draws the world, or clears the screen when there is none.
+    private func present(_ world: SnowWorld?) {
+        view.fitDrawable()
+        guard let drawable = view.metalLayer.nextDrawable(), let buffer = queue.makeCommandBuffer() else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        if let world {
+            renderer.draw(world, pass: pass, commandBuffer: buffer,
+                          viewSize: SIMD2(Float(view.bounds.width), Float(view.bounds.height)))
+        } else {
+            buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+        }
+        buffer.present(drawable)
+        buffer.commit()
+    }
+
+    // MARK: menu
+
+    @objc private func toggle() {
+        if world == nil { start() } else { stop() }
+        toggleItem.title = world == nil ? "눈 켜기" : "눈 끄기"
+        blowItem.isEnabled = world != nil
+    }
+
+    @objc private func blow() { world?.blow() }
+
+    // MARK: system events
+
+    private func pause(_ reason: String) {
+        if pauses.isEmpty, world != nil { present(nil) }
+        pauses.insert(reason)
+        link?.isPaused = true
+    }
+
+    private func resume(_ reason: String) {
+        guard pauses.remove(reason) != nil, pauses.isEmpty else { return }
+        world?.settle()
+        lastTime = nil
+        link?.isPaused = false
+    }
+
+    @objc private func willSleep() { pause("sleep") }
+    @objc private func didWake() { resume("sleep") }
+    @objc private func screensDidSleep() { pause("screen") }
+    @objc private func screensDidWake() { resume("screen") }
+    @objc private func didLock() { pause("lock") }
+    @objc private func didUnlock() { resume("lock") }
+    @objc private func didChangeSpace() { spaceChanged = true }
+
+    @objc private func didChangeScreen() {
+        guard world != nil, makeWorld() else { return }
+        view.fitDrawable()
+    }
+}
