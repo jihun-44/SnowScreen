@@ -55,10 +55,10 @@ private func flake(z: Float, in world: inout SnowWorld) {
     #expect(try alpha(hidden, at: [(200, 250)])[0] == 0)
 }
 
-@Test func frontFlakeShowsOverWindow() throws {
+@Test func nearFlakeIsHiddenByWindowToo() throws {
     var scene = world([back])
-    flake(z: 0.9, in: &scene)
-    #expect(try alpha(scene, at: [(200, 250)])[0] > 0)
+    flake(z: 0.95, in: &scene)
+    #expect(try alpha(scene, at: [(200, 250)])[0] == 0)
 }
 
 @Test func pileShowsAboveItsWindow() throws {

@@ -53,13 +53,12 @@ public final class Renderer {
         encoder.setVertexBytes(&view, length: MemoryLayout.size(ofValue: view), index: 1)
         encoder.setFragmentTexture(atlas, index: 0)
 
-        var behind: [Sprite] = [], front: [Sprite] = []
+        var behind: [Sprite] = []
         var riding: [UInt32: [Sprite]] = [:]
         for lump in world.lumps { append(lump, to: &behind) }
         for flake in world.flakes {
             let sprite = sprite(for: flake, time: world.time)
             if let ride = flake.ride { riding[ride.window, default: []].append(sprite) }
-            else if flake.isFront { front.append(sprite) }
             else { behind.append(sprite) }
         }
 
@@ -70,7 +69,6 @@ public final class Renderer {
             draw(pile(of: window), with: encoder)
             draw(riding[window.id] ?? [], with: encoder)
         }
-        draw(front, with: encoder)
     }
 
     private func sprite(for flake: Flake, time: Float) -> Sprite {

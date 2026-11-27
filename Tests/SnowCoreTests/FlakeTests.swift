@@ -13,12 +13,6 @@ private func world(windows: [WindowSnapshot], seed: UInt64 = 11) -> SnowWorld {
 
 private let single = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 500, w: 300, h: 100))
 
-@Test func twelvePercentAreFront() {
-    var rng = SplitMix64(seed: 5)
-    let front = (0..<100_000).filter { _ in Flake.grain(rng: &rng).isFront }.count
-    #expect((0.11...0.13).contains(Double(front) / 100_000))
-}
-
 @Test func startsAlreadySnowing() {
     let world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1)
     #expect(world.flakes.count == 600)
@@ -51,17 +45,17 @@ private let single = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 500, w: 300, h
     #expect((350...650).contains(world.flakes.count), "\(world.flakes.count)")
 }
 
-@Test func frontFlakesNeverPile() {
+@Test func nearFlakesSettleOnTopLikeAnyOther() {
     var world = world(windows: [single])
     world.spawnsSnow = false
     world.flakes = (0..<200).map { i in
         var flake = Flake.grain(rng: &world.rng)
-        flake.z = 0.9
+        flake.z = 0.95
         flake.position = SIMD2(310 + Float(i), 470)
         return flake
     }
     run(&world, seconds: 20)
-    #expect(world.windows[0].pile.mass == 0)
+    #expect(world.windows[0].pile.mass > 0)
 }
 
 @Test func hiddenTopCatchesNothing() {

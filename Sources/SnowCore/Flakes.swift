@@ -1,10 +1,5 @@
 import Foundation
 
-extension Flake {
-    /// The nearest 12% of the falling snow passes in front of windows and never settles.
-    public var isFront: Bool { !isLoose && z >= 0.815 }
-}
-
 extension SnowWorld {
     /// One breeze for everyone, rising and dying, with slow eddies across the height.
     public static func breeze(y: Float, time: Float) -> Float {
@@ -78,7 +73,7 @@ extension SnowWorld {
             f.ghost = ghost - dt
             return ghost - dt > 0
         }
-        if !f.isFront, gust <= 0 {
+        if gust <= 0 {
             for i in windows.indices.reversed() {
                 if let kept = touch(&f, window: i, from: oldY) { return kept }
             }
