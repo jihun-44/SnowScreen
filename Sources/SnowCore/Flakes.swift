@@ -49,7 +49,7 @@ extension SnowWorld {
     /// Moves one flake; false once it has settled or left the screen.
     private mutating func advance(_ f: inout Flake, dt: Float) -> Bool {
         if let ride = f.ride {
-            if let i = windows.firstIndex(where: { $0.id == ride.window && !$0.isUnderMenuBar }) {
+            if gust <= 0, let i = windows.firstIndex(where: { $0.id == ride.window && !$0.isUnderMenuBar }) {
                 return self.ride(&f, ride, on: i, dt: dt)
             }
             f.ride = nil
@@ -65,13 +65,14 @@ extension SnowWorld {
             f.velocity.x += (wind + sway * (8 + f.z * 18) - f.velocity.x) * k
             f.velocity.y += (f.fall * (1 + 0.3 * cos(time * f.frequency * 1.7 + f.phase)) - f.velocity.y) * k
         }
+        if gust > 0 { f.velocity.x += 700 * dt }
         f.position += f.velocity * dt
         if f.position.x < -80 || f.position.x > width + 80 { return false }
         if let ghost = f.ghost {
             f.ghost = ghost - dt
             return ghost - dt > 0
         }
-        if !f.isFront {
+        if !f.isFront, gust <= 0 {
             for i in windows.indices.reversed() {
                 if let kept = touch(&f, window: i, from: oldY) { return kept }
             }

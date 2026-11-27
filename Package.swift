@@ -6,6 +6,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "SnowCore"),
+        .target(name: "SnowRender", dependencies: ["SnowCore"]),
         .testTarget(name: "SnowCoreTests", dependencies: ["SnowCore"]),
+        .testTarget(name: "SnowRenderTests", dependencies: ["SnowCore", "SnowRender"]),
     ]
 )

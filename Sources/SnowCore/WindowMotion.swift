@@ -103,6 +103,7 @@ extension SnowWorld {
             let oldBottom = lump.position.y + lump.radius * 0.5
             lump.velocity.y = min(lump.velocity.y + Snow.gravity * dt, 520)
             lump.velocity.x *= exp(-0.5 * dt)
+            if gust > 0 { lump.velocity.x += 400 * dt }
             lump.position += lump.velocity * dt
             if lump.velocity.y > 0, land(lump, from: oldBottom) { continue }
             if lump.position.y < height, lump.position.x > -80, lump.position.x < width + 80 { kept.append(lump) }

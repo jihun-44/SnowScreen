@@ -82,6 +82,7 @@ public struct SnowWorld: Sendable {
     var rng: SplitMix64
     var stash: [SnowWindow] = []          // snow of windows that are away, oldest first
     var isSettling = false
+    var gust: Float = 0                   // seconds of wind left
 
     public init(width: Float, height: Float, topInset: Float, seed: UInt64) {
         (self.width, self.height, self.topInset) = (width, height, topInset)
@@ -92,6 +93,7 @@ public struct SnowWorld: Sendable {
     public mutating func step(dt: Float) {
         time += dt
         for i in windows.indices { move(window: i, dt: dt) }
+        blowAway(dt: dt)
         spawn(dt: dt)
         dropLumps(dt: dt)
         moveFlakes(dt: dt)

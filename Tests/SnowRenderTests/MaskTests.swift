@@ -1,0 +1,78 @@
+import Metal
+import Testing
+@testable import SnowCore
+@testable import SnowRender
+
+/// Draws a 400×400 pt world off screen and returns the alpha of the asked pixels.
+private func alpha(_ world: SnowWorld, at points: [(Int, Int)]) throws -> [UInt8] {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try Renderer(device: device, pixelFormat: .bgra8Unorm)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 400, height: 400, mipmapped: false)
+    descriptor.usage = .renderTarget
+    descriptor.storageMode = .shared
+    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = texture
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = .store
+    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    let queue = try #require(device.makeCommandQueue())
+    let buffer = try #require(queue.makeCommandBuffer())
+    renderer.draw(world, pass: pass, commandBuffer: buffer, viewSize: SIMD2(400, 400))
+    buffer.commit()
+    buffer.waitUntilCompleted()
+    #expect(buffer.error == nil)
+    return points.map { x, y in
+        var pixel = [UInt8](repeating: 0, count: 4)
+        texture.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
+        return pixel[3]
+    }
+}
+
+private let back = WindowSnapshot(id: 1, frame: Rect(x: 100, y: 200, w: 200, h: 100))
+
+private func world(_ windows: [WindowSnapshot]) -> SnowWorld {
+    var world = SnowWorld(width: 400, height: 400, topInset: 0, seed: 2)
+    world.flakes = []
+    world.sync(windows)
+    return world
+}
+
+private func flake(z: Float, in world: inout SnowWorld) {
+    var flake = Flake.grain(rng: &world.rng)
+    flake.z = z
+    flake.kind = .soft
+    flake.position = SIMD2(200.5, 250.5)
+    world.flakes = [flake]
+}
+
+@Test func rearFlakeIsHiddenByWindow() throws {
+    var open = world([])
+    flake(z: 0.5, in: &open)
+    #expect(try alpha(open, at: [(200, 250)])[0] > 0)
+    var hidden = world([back])
+    flake(z: 0.5, in: &hidden)
+    #expect(try alpha(hidden, at: [(200, 250)])[0] == 0)
+}
+
+@Test func frontFlakeShowsOverWindow() throws {
+    var scene = world([back])
+    flake(z: 0.9, in: &scene)
+    #expect(try alpha(scene, at: [(200, 250)])[0] > 0)
+}
+
+@Test func pileShowsAboveItsWindow() throws {
+    var scene = world([back])
+    scene.windows[0].pile.fill(ratio: 1)
+    let result = try alpha(scene, at: [(200, 197), (200, 150)])
+    #expect(result[0] > 200)
+    #expect(result[1] == 0)
+}
+
+@Test func frontWindowHidesBackPile() throws {
+    var scene = world([back, WindowSnapshot(id: 2, frame: Rect(x: 150, y: 150, w: 200, h: 100))])
+    scene.windows[0].pile.fill(ratio: 1)
+    let result = try alpha(scene, at: [(200, 197), (120, 197)])
+    #expect(result[0] == 0)
+    #expect(result[1] > 200)
+}
