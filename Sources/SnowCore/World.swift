@@ -83,6 +83,7 @@ public struct SnowWorld: Sendable {
     public init(width: Float, height: Float, topInset: Float, seed: UInt64) {
         (self.width, self.height, self.topInset) = (width, height, topInset)
         rng = SplitMix64(seed: seed)
+        fillSky()
     }
 
     public mutating func sync(_ snapshots: [WindowSnapshot], spaceChanged: Bool = false) {
@@ -100,7 +101,9 @@ public struct SnowWorld: Sendable {
     public mutating func step(dt: Float) {
         time += dt
         for i in windows.indices { move(window: i, dt: dt) }
+        spawn(dt: dt)
         dropLumps(dt: dt)
+        moveFlakes(dt: dt)
         for i in windows.indices { windows[i].previous = SIMD2(windows[i].frame.x, windows[i].frame.y) }
     }
 

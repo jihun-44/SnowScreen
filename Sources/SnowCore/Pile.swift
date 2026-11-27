@@ -24,6 +24,13 @@ public struct Pile: Sendable {
 
     public var mass: Float { h.reduce(0, +) }
 
+    /// Height change per point around a column; positive means it rises to the right.
+    func slope(at c: Int) -> Float {
+        guard !h.isEmpty else { return 0 }
+        let right = h[min(max(c + 4, 0), h.count - 1)], left = h[min(max(c - 4, 0), h.count - 1)]
+        return (right - left) / (8 * Pile.column)
+    }
+
     private static let kernel: [Float] = [0.12, 0.3, 0.45, 0.3, 0.12]
 
     mutating func deposit(column: Int) {
