@@ -20,7 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var lastCursor: SIMD2<Float>?
     private var pauses: Set<String> = []   // why nothing should run: sleep, screen, lock
     private var isResting = false
-    private var spaceChanged = false
+    private var spaceChangedAt = -Double.infinity
     private var polling = WindowPolling()
     private var amount = UserDefaults.standard.string(forKey: "amount").flatMap(SnowAmount.init) ?? .normal
     private var amountItems: [NSMenuItem] = []
@@ -195,8 +195,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 if isResting { world.settle() }
                 isResting = false
                 if elapsed > 0.5 { world.settle() }   // nor is a gap: a hidden view, a stall
-                world.sync(windows, spaceChanged: spaceChanged)
-                spaceChanged = false
+                // the window list may change a moment before or after the desktop-switch notice
+                if world.sync(windows, spaceChanged: link.timestamp - spaceChangedAt < 1,
+                              afterGap: polling.isStale) {
+                    polling.noteMovement(at: link.timestamp)
+                }
             }
         }
         if isResting { return }
@@ -281,7 +284,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func didLock() { pause("lock") }
     @objc private func didUnlock() { resume("lock") }
     @objc private func didChangeSpace() {
-        spaceChanged = true
+        spaceChangedAt = CACurrentMediaTime()
         polling.force()
     }
 

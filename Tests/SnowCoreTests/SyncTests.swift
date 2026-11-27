@@ -38,6 +38,7 @@ private func entry(id: Int, layer: Int = 0, alpha: Double = 1, pid: Int = 10, wi
 @Test func oneClosedWindowDropsItsSnow() {
     var world = snowy([snap(1, x: 0), snap(2, x: 500)])
     world.sync([snap(1, x: 0)])
+    run(&world, steps: 18)
     #expect(world.lumps.count > 0)
     #expect(world.windows.map(\.id) == [1])
 }

@@ -97,6 +97,7 @@ public struct SnowWorld: Sendable {
     public var pilesSnow = true { didSet { if !pilesSnow { clearPiles() } } }
     var rng: SplitMix64
     var stash: [SnowWindow] = []          // snow of windows that are away, oldest first
+    var closing: [(window: SnowWindow, deadline: Float)] = []   // just vanished: closed, or a desktop switch?
     var isSettling = false
     var gust: Float = 0                   // seconds of wind left
 
@@ -109,6 +110,7 @@ public struct SnowWorld: Sendable {
 
     public mutating func step(dt: Float) {
         time += dt
+        finishClosing()
         for i in windows.indices { move(window: i, dt: dt) }
         blowAway(dt: dt)
         spawn(dt: dt)
@@ -120,6 +122,7 @@ public struct SnowWorld: Sendable {
     private mutating func clearPiles() {
         for i in windows.indices { windows[i].clearSnow() }
         for i in stash.indices { stash[i].clearSnow() }
+        for i in closing.indices { closing[i].window.clearSnow() }
         lumps = []
         flakes.removeAll { $0.ride != nil }
     }

@@ -65,20 +65,25 @@ extension SnowWorld {
     /// Take the next `sync` as it comes: after a pause nothing counts as a jolt or a closed window.
     public mutating func settle() { isSettling = true }
 
-    public mutating func sync(_ snapshots: [WindowSnapshot], spaceChanged: Bool = false) {
+    /// Takes the latest window list (back to front) and says whether a known window moved.
+    /// `afterGap`: some time passed unwatched, so a modest move is steady motion, not a jolt.
+    @discardableResult
+    public mutating func sync(_ snapshots: [WindowSnapshot], spaceChanged: Bool = false,
+                              afterGap: Bool = false) -> Bool {
         let wanted = Set(snapshots.map(\.id))
-        let gone = windows.indices.filter { !wanted.contains(windows[$0].id) }
-        // one window gone is a close or minimise; several at once is a desktop switch: keep their snow
-        if gone.count == 1, !spaceChanged, !isSettling {
-            crumble(window: gone[0], velocity: .zero, spread: 0.35)
+        let gone = windows.filter { !wanted.contains($0.id) }
+        if spaceChanged || isSettling {
+            // a desktop switch or a pause: nothing was closed, keep the snow
+            for window in closing.map(\.window) + gone { keep(window) }
+            closing = []
+        } else if gone.count == 1 {
+            // probably closed or minimised, but news of a desktop switch can still be on its way
+            closing.append((gone[0], time + 0.25))
         } else {
-            for i in gone {
-                stash.removeAll { $0.id == windows[i].id }
-                stash.append(windows[i])
-            }
-            stash.removeFirst(max(0, stash.count - SnowWorld.stashLimit))
+            for window in gone { keep(window) }
         }
 
+        var moved = false
         var next: [SnowWindow] = []
         var newlyUnderMenuBar: [Int] = []
         for snapshot in snapshots {
@@ -86,7 +91,21 @@ extension SnowWorld {
             var window: SnowWindow
             if let known = windows.first(where: { $0.id == snapshot.id }) {
                 window = known
-                if isSettling { window.rest(at: origin) }
+                if window.frame != frame { moved = true }
+                if isSettling {
+                    window.rest(at: origin)
+                } else if afterGap {
+                    // too far for steady motion stays a throw; anything less just loosens a little snow
+                    let delta = origin - window.previous
+                    let distance = (delta * delta).sum().squareRoot()
+                    if distance < 200 {
+                        window.creep(dx: delta.x, distance: distance)
+                        window.previous = origin
+                    }
+                }
+            } else if let k = closing.firstIndex(where: { $0.window.id == snapshot.id }) {
+                window = closing.remove(at: k).window
+                window.rest(at: origin)
             } else if let k = stash.firstIndex(where: { $0.id == snapshot.id }) {
                 window = stash.remove(at: k)
                 window.rest(at: origin)
@@ -107,6 +126,25 @@ extension SnowWorld {
         windows = next
         for i in newlyUnderMenuBar { crumble(window: i, velocity: .zero, spread: 0.35) }
         isSettling = false
+        return moved
+    }
+
+    private mutating func keep(_ window: SnowWindow) {
+        stash.removeAll { $0.id == window.id }
+        stash.append(window)
+        stash.removeFirst(max(0, stash.count - SnowWorld.stashLimit))
+    }
+
+    /// No desktop switch was announced in time: these windows really closed, so their snow falls.
+    mutating func finishClosing() {
+        let due = closing.filter { $0.deadline <= time }
+        guard !due.isEmpty else { return }
+        closing.removeAll { $0.deadline <= time }
+        for entry in due {
+            windows.append(entry.window)
+            crumble(window: windows.count - 1, velocity: .zero, spread: 0.35)
+            windows.removeLast()
+        }
     }
 }
 
