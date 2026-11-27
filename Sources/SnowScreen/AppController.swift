@@ -21,6 +21,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var pauses: Set<String> = []   // why nothing should run: sleep, screen, lock
     private var isHidingForFullScreen = false
     private var spaceChanged = false
+    private var polling = WindowPolling()
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
     private var screen: NSScreen? { NSScreen.screens.first }
@@ -94,10 +95,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
         view.fitDrawable()
         let link = view.displayLink(target: self, selector: #selector(tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.preferredFrameRateRange = frameRate(quick: false)
         link.isPaused = !pauses.isEmpty
         link.add(to: .main, forMode: .common)
         self.link = link
+    }
+
+    /// 60 frames a second while a window may be moving, 30 otherwise: the snow drifts slowly.
+    private func frameRate(quick: Bool) -> CAFrameRateRange {
+        let rate: Float = quick ? 60 : 30
+        return CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
     }
 
     private func stop() {
@@ -116,6 +123,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                           seed: UInt64.random(in: .min ... .max))
         lastTime = nil
         lastCursor = nil
+        polling.force()
         return true
     }
 
@@ -127,19 +135,24 @@ final class AppController: NSObject, NSApplicationDelegate {
         let elapsed = lastTime.map { link.timestamp - $0 } ?? 1 / 60
         lastTime = link.timestamp
 
-        let windows = WindowList.current(excludingPID: getpid())
-        let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
-        if WindowList.hasFullScreen(windows, screen: bounds) {
-            if !isHidingForFullScreen { present(nil) }
-            isHidingForFullScreen = true
-            return
+        if polling.shouldRead(at: link.timestamp, mouseDown: NSEvent.pressedMouseButtons != 0) {
+            let windows = WindowList.current(excludingPID: getpid())
+            let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
+            if WindowList.hasFullScreen(windows, screen: bounds) {
+                if !isHidingForFullScreen { present(nil) }
+                isHidingForFullScreen = true
+            } else {
+                // coming back from full screen is not a jolt
+                if isHidingForFullScreen { world.settle() }
+                isHidingForFullScreen = false
+                if elapsed > 0.5 { world.settle() }   // nor is a gap: a hidden view, a stall
+                world.sync(windows, spaceChanged: spaceChanged)
+                spaceChanged = false
+            }
         }
-        // after any gap (full screen, hidden view, a stall) carry on without treating it as motion
-        if isHidingForFullScreen || elapsed > 0.5 { world.settle() }
-        isHidingForFullScreen = false
-
-        world.sync(windows, spaceChanged: spaceChanged)
-        spaceChanged = false
+        if isHidingForFullScreen { return }
+        let rate = frameRate(quick: polling.isQuick(at: link.timestamp))
+        if link.preferredFrameRateRange.preferred != rate.preferred { link.preferredFrameRateRange = rate }
 
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screen.frame.minX), Float(screen.frame.maxY - mouse.y))
@@ -193,6 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard pauses.remove(reason) != nil, pauses.isEmpty else { return }
         world?.settle()
         lastTime = nil
+        polling.force()
         link?.isPaused = false
     }
 
@@ -202,7 +216,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func screensDidWake() { resume("screen") }
     @objc private func didLock() { pause("lock") }
     @objc private func didUnlock() { resume("lock") }
-    @objc private func didChangeSpace() { spaceChanged = true }
+    @objc private func didChangeSpace() {
+        spaceChanged = true
+        polling.force()
+    }
 
     @objc private func didChangeScreen() {
         guard world != nil, makeWorld() else { return }

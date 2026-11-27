@@ -82,6 +82,9 @@ extension SnowWorld {
 
     /// nil if the flake did not cross this window top; otherwise whether it lives on.
     private mutating func touch(_ f: inout Flake, window i: Int, from oldY: Float) -> Bool? {
+        // cheap rejection first: this runs for every flake against every window, every frame
+        guard oldY <= windows[i].previous.y, f.position.y >= windows[i].frame.y - 40,
+              f.position.x >= windows[i].frame.x else { return nil }
         let window = windows[i]
         let at = f.position.x - window.frame.x
         let c = Int(floor(at / Pile.column))

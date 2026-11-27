@@ -10,6 +10,7 @@ final class OverlayView: NSView {
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.isOpaque = false
+        metalLayer.maximumDrawableCount = 2   // a full-screen drawable is ~17MB
         wantsLayer = true
     }
 
