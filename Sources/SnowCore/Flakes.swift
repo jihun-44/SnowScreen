@@ -87,7 +87,7 @@ extension SnowWorld {
             f.ghost = ghost - dt
             return ghost - dt > 0
         }
-        if gust <= 0 {
+        if gust <= 0, pilesSnow {
             for i in windows.indices.reversed() {
                 if let kept = touch(&f, window: i, from: oldY) { return kept }
             }

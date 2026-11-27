@@ -24,6 +24,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var polling = WindowPolling()
     private var amount = UserDefaults.standard.string(forKey: "amount").flatMap(SnowAmount.init) ?? .normal
     private var amountItems: [NSMenuItem] = []
+    private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
+    private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
     private var screen: NSScreen? { NSScreen.screens.first }
@@ -66,6 +68,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             menu.addItem(item)
         }
         menu.addItem(makeAmountItem())
+        pileItem.target = self
+        pileItem.state = pilesSnow ? .on : .off
+        menu.addItem(pileItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -139,6 +144,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         world = SnowWorld(width: Float(screen.frame.width), height: Float(screen.frame.height),
                           topInset: Float(screen.frame.maxY - screen.visibleFrame.maxY),
                           seed: UInt64.random(in: .min ... .max), amount: amount)
+        world?.pilesSnow = pilesSnow
         lastTime = nil
         lastCursor = nil
         polling.force()
@@ -211,6 +217,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func blow() { world?.blow() }
+
+    @objc private func togglePiling() {
+        pilesSnow.toggle()
+        pileItem.state = pilesSnow ? .on : .off
+        world?.pilesSnow = pilesSnow
+        UserDefaults.standard.set(pilesSnow, forKey: "pilesSnow")
+    }
 
     @objc private func chooseAmount(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = SnowAmount(rawValue: raw) else { return }

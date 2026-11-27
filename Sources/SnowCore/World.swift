@@ -93,6 +93,8 @@ public struct SnowWorld: Sendable {
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
     public var amount: SnowAmount { didSet { thinOut() } }
+    /// Off: snow only falls, and nothing settles on the windows.
+    public var pilesSnow = true { didSet { if !pilesSnow { clearPiles() } } }
     var rng: SplitMix64
     var stash: [SnowWindow] = []          // snow of windows that are away, oldest first
     var isSettling = false
@@ -113,6 +115,13 @@ public struct SnowWorld: Sendable {
         dropLumps(dt: dt)
         moveFlakes(dt: dt)
         for i in windows.indices { windows[i].previous = SIMD2(windows[i].frame.x, windows[i].frame.y) }
+    }
+
+    private mutating func clearPiles() {
+        for i in windows.indices { windows[i].clearSnow() }
+        for i in stash.indices { stash[i].clearSnow() }
+        lumps = []
+        flakes.removeAll { $0.ride != nil }
     }
 
     /// Whether a window in front of `index` hides the point.
