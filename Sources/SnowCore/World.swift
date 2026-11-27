@@ -87,6 +87,7 @@ public struct SnowWorld: Sendable {
     public init(width: Float, height: Float, topInset: Float, seed: UInt64) {
         (self.width, self.height, self.topInset) = (width, height, topInset)
         rng = SplitMix64(seed: seed)
+        fillSky()
     }
 
     public mutating func step(dt: Float) {

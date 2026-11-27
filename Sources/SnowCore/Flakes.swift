@@ -11,21 +11,32 @@ extension SnowWorld {
         20 * sin(time / 5.3) + 13 * sin(time / 1.9 + 1.3) + 7 * sin(time / 0.73 + 4) + 12 * sin(y / 95 + time / 1.4)
     }
 
-    /// The side wind that carries fresh snow in from the left edge, in pt/s. It never turns back.
-    private func drift(y: Float, z: Float) -> Float {
-        (80 + 0.6 * SnowWorld.breeze(y: y, time: time)) * (0.55 + 0.6 * z)
+    /// Sideways speed the breeze gives a falling flake; near ones are pushed harder.
+    static func drift(y: Float, z: Float, time: Float) -> Float {
+        breeze(y: y, time: time) * (0.35 + z)
     }
 
-    /// Fresh snow only ever enters from the left edge, a few flakes at a time.
+    private var airborneTarget: Int { min(Int(width * 0.6), Snow.maxFlakes) }
+
+    /// Starts mid-snowfall instead of with an empty sky.
+    mutating func fillSky() {
+        flakes = (0..<airborneTarget).map { _ in
+            var flake = Flake.grain(rng: &rng)
+            flake.position = SIMD2(rng.unit() * width, rng.unit() * height)
+            flake.velocity = SIMD2(0, 20)
+            return flake
+        }
+    }
+
+    /// Fresh snow falls from the top; it reaches in from the sides only when the breeze sways it there.
     mutating func spawn(dt: Float) {
         guard spawnsSnow else { return }
-        let target = min(Int(width * 0.35), Snow.maxFlakes)
         var airborne = flakes.reduce(0) { $0 + ($1.isLoose ? 0 : 1) }
-        var n = dt * 30
-        while n > rng.unit(), airborne < target {
+        var n = dt * Float(airborneTarget) * 0.4
+        while n > rng.unit(), airborne < airborneTarget {
             var flake = Flake.grain(rng: &rng)
-            flake.position = SIMD2(-5 - rng.unit() * 20, rng.unit() * height * 0.9)
-            flake.velocity = SIMD2(drift(y: flake.position.y, z: flake.z), flake.fall)
+            flake.position = SIMD2(rng.unit() * width, -5 - rng.unit() * 30)
+            flake.velocity = SIMD2(0, 20)
             flakes.append(flake)
             n -= 1
             airborne += 1
@@ -50,14 +61,14 @@ extension SnowWorld {
             f.ride = nil
         }
         let oldY = f.position.y
-        let wind = SnowWorld.breeze(y: oldY, time: time) * (0.35 + f.z)
+        let wind = SnowWorld.drift(y: oldY, z: f.z, time: time)
         let sway = sin(time * f.frequency + f.phase)
         if f.isLoose {
             f.velocity.y = min(f.velocity.y + Snow.gravity * dt, 90 + f.fall * 2.6)
             f.velocity.x += (wind + sway * 25 - f.velocity.x) * min(1, dt * 1.8)
         } else {
             let k = min(1, dt * 2.5)
-            f.velocity.x += (drift(y: oldY, z: f.z) + sway * (8 + f.z * 18) - f.velocity.x) * k
+            f.velocity.x += (wind + sway * (8 + f.z * 18) - f.velocity.x) * k
             f.velocity.y += (f.fall * (1 + 0.3 * cos(time * f.frequency * 1.7 + f.phase)) - f.velocity.y) * k
         }
         if gust > 0 { f.velocity.x += 700 * dt }

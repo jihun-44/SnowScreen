@@ -19,25 +19,36 @@ private let single = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 500, w: 300, h
     #expect((0.11...0.13).contains(Double(front) / 100_000))
 }
 
-@Test func snowEntersOnlyFromTheSide() {
-    var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1)
-    #expect(world.flakes.isEmpty)
-    var newcomersOnScreen = 0
-    for _ in 0..<1800 {
-        let before = world.flakes.count
-        world.spawn(dt: 1 / 60)
-        newcomersOnScreen += world.flakes.dropFirst(before).filter { $0.position.x >= 0 || $0.position.y < 0 }.count
-        world.moveFlakes(dt: 1 / 60)
-        world.time += 1 / 60
-    }
-    #expect(newcomersOnScreen == 0)
-    #expect(world.flakes.contains { $0.position.x > 500 })   // the wind carries them across
+@Test func startsAlreadySnowing() {
+    let world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1)
+    #expect(world.flakes.count == 600)
+    #expect(world.flakes.filter { $0.position.y > 400 }.count >= 200)
 }
 
-@Test func onlyALightSnowfall() {
+@Test func newSnowFallsFromTheTopNotTheSides() {
+    var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1)
+    world.flakes = []
+    var added: [Flake] = []
+    for _ in 0..<600 {
+        let before = world.flakes.count
+        world.spawn(dt: 1 / 60)
+        added += world.flakes.dropFirst(before)
+    }
+    #expect(!added.isEmpty)
+    #expect(added.allSatisfy { $0.position.y < 0 && (0...1000).contains($0.position.x) })
+}
+
+@Test func windSwaysBothWaysAndNeverRushes() {
+    let speeds = (0..<600).map { SnowWorld.drift(y: 400, z: 1, time: Float($0) / 10) }
+    #expect(speeds.min()! < -20 && speeds.max()! > 20)
+    #expect(speeds.allSatisfy { abs($0) <= 75 })
+    #expect(abs(speeds.reduce(0, +) / 600) < 12)
+}
+
+@Test func amountStaysModerate() {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 2)
     run(&world, seconds: 60)
-    #expect((100...350).contains(world.flakes.count), "\(world.flakes.count)")
+    #expect((350...650).contains(world.flakes.count), "\(world.flakes.count)")
 }
 
 @Test func frontFlakesNeverPile() {
