@@ -22,6 +22,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var isHidingForFullScreen = false
     private var spaceChanged = false
     private var polling = WindowPolling()
+    private var amount = UserDefaults.standard.string(forKey: "amount").flatMap(SnowAmount.init) ?? .normal
+    private var amountItems: [NSMenuItem] = []
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
     private var screen: NSScreen? { NSScreen.screens.first }
@@ -63,9 +65,25 @@ final class AppController: NSObject, NSApplicationDelegate {
             item.target = self
             menu.addItem(item)
         }
+        menu.addItem(makeAmountItem())
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
+    }
+
+    private func makeAmountItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        amountItems = zip(SnowAmount.allCases, ["적게", "보통", "많이"]).map { choice, title in
+            let item = NSMenuItem(title: title, action: #selector(chooseAmount), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice.rawValue
+            item.state = choice == amount ? .on : .off
+            submenu.addItem(item)
+            return item
+        }
+        let item = NSMenuItem(title: "눈 양", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
     }
 
     private func observe() {
@@ -120,7 +138,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         window.setFrame(screen.frame, display: false)
         world = SnowWorld(width: Float(screen.frame.width), height: Float(screen.frame.height),
                           topInset: Float(screen.frame.maxY - screen.visibleFrame.maxY),
-                          seed: UInt64.random(in: .min ... .max))
+                          seed: UInt64.random(in: .min ... .max), amount: amount)
         lastTime = nil
         lastCursor = nil
         polling.force()
@@ -193,6 +211,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func blow() { world?.blow() }
+
+    @objc private func chooseAmount(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = SnowAmount(rawValue: raw) else { return }
+        amount = choice
+        world?.amount = choice
+        UserDefaults.standard.set(raw, forKey: "amount")
+        for item in amountItems { item.state = item === sender ? .on : .off }
+    }
 
     // MARK: system events
 

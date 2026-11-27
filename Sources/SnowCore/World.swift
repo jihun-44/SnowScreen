@@ -13,6 +13,19 @@ enum Snow {
     static let maxSlide: Float = 200
 }
 
+/// How much snow is in the air, in flakes per point of screen width.
+public enum SnowAmount: String, CaseIterable, Sendable {
+    case light, normal, heavy
+
+    var density: Float {
+        switch self {
+        case .light: 0.25
+        case .normal: 0.6
+        case .heavy: 1.5
+        }
+    }
+}
+
 public struct WindowSnapshot: Equatable, Sendable {
     public var id: UInt32
     public var frame: Rect
@@ -79,13 +92,15 @@ public struct SnowWorld: Sendable {
     public internal(set) var lumps: [Lump] = []
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
+    public var amount: SnowAmount { didSet { thinOut() } }
     var rng: SplitMix64
     var stash: [SnowWindow] = []          // snow of windows that are away, oldest first
     var isSettling = false
     var gust: Float = 0                   // seconds of wind left
 
-    public init(width: Float, height: Float, topInset: Float, seed: UInt64) {
+    public init(width: Float, height: Float, topInset: Float, seed: UInt64, amount: SnowAmount = .normal) {
         (self.width, self.height, self.topInset) = (width, height, topInset)
+        self.amount = amount
         rng = SplitMix64(seed: seed)
         fillSky()
     }

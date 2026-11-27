@@ -11,7 +11,21 @@ extension SnowWorld {
         breeze(y: y, time: time) * (0.35 + z)
     }
 
-    private var airborneTarget: Int { min(Int(width * 0.6), Snow.maxFlakes) }
+    private var airborneTarget: Int { min(Int(width * amount.density), Snow.maxFlakes) }
+
+    /// Drops the surplus evenly across the sky, so turning the amount down shows at once.
+    mutating func thinOut() {
+        let airborne = flakes.reduce(0) { $0 + ($1.isLoose ? 0 : 1) }
+        guard airborne > airborneTarget else { return }
+        var seen = 0, kept = 0
+        flakes = flakes.filter { flake in
+            if flake.isLoose { return true }
+            seen += 1
+            guard kept < seen * airborneTarget / airborne else { return false }
+            kept += 1
+            return true
+        }
+    }
 
     /// Starts mid-snowfall instead of with an empty sky.
     mutating func fillSky() {
