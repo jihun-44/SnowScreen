@@ -58,6 +58,20 @@ public struct Pile: Sendable {
         }
     }
 
+    /// Spreads a clod of `mass` around column `c` and lets it slump.
+    mutating func add(mass: Float, at c: Int, radius: Float) {
+        let half = max(3, Int((radius * 1.4 / Pile.column).rounded()))
+        let lo = max(0, c - half), hi = min(h.count - 1, c + half)
+        guard lo <= hi else { return }
+        func weight(_ k: Int) -> Float { 1 + cos(.pi * Float(k - c) / Float(half + 1)) }
+        let total = (lo...hi).reduce(Float(0)) { $0 + weight($1) }
+        for k in lo...hi { h[k] += mass * weight(k) / total }
+        let a = max(0, lo - half), b = min(h.count - 1, hi + half)
+        slump(from: a, to: b, passes: 8)
+        // shortcut: an overfull pile just drops the excess; pour it onward if that ever shows
+        for k in a...b { h[k] = min(h[k], cap[k] * 1.3 + 4) }
+    }
+
     mutating func fill(ratio: Float) {
         for c in h.indices { h[c] = cap[c] * ratio * (0.9 + 0.1 * sin(Float(c) * 0.13)) }
     }

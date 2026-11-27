@@ -1,0 +1,174 @@
+import Foundation
+
+extension SnowWorld {
+    mutating func move(window i: Int, dt: Float) {
+        var window = windows[i]
+        let moved = SIMD2(window.frame.x, window.frame.y) - window.previous
+        let velocity = window.velocity + (moved / dt - window.velocity) * min(1, dt * 12)
+        let change = velocity - window.velocity
+        let acceleration = hypot(change.x, change.y) / dt
+
+        if abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
+            crumble(window: i, velocity: window.velocity, spread: 0.12)
+            window.pile = windows[i].pile
+            window.slideSpeed = 0
+        } else if acceleration > Snow.slip {
+            // inertia: only the part of the jolt that friction can't hold
+            let push = change.x * (1 - Snow.slip / acceleration)
+            window.slideSpeed = min(max(window.slideSpeed - push, -Snow.maxSlide), Snow.maxSlide)
+        }
+        window.velocity = velocity
+        window.creep(dx: moved.x, distance: hypot(moved.x, moved.y))
+        window.slide(dt: dt)
+        windows[i] = window
+        shed(window: i, dt: dt)
+    }
+
+    /// Breaks the whole cap into clods that let go one after another instead of all at once.
+    mutating func crumble(window i: Int, velocity: SIMD2<Float>, spread: Float) {
+        let frame = windows[i].frame
+        let count = windows[i].pile.h.count
+        var c = 0
+        while c < count {
+            let n = 3 + Int(rng.unit() * 4)
+            var mass: Float = 0
+            for k in c..<min(count, c + n) {
+                mass += windows[i].pile.h[k]
+                windows[i].pile.h[k] = 0
+            }
+            if mass > 3 {
+                let position = SIMD2(frame.x + (Float(c) + Float(n) / 2) * Pile.column,
+                                     frame.y - mass / Float(n) / 2)
+                let drift = SIMD2(velocity.x + (rng.unit() - 0.5) * 24, velocity.y)
+                addLump(at: position, mass: mass, velocity: drift, wait: rng.unit() * spread)
+            }
+            c += n
+        }
+    }
+
+    private mutating func addLump(at position: SIMD2<Float>, mass: Float, velocity: SIMD2<Float>, wait: Float) {
+        let radius = (mass * Pile.column / .pi).squareRoot()
+        let bits = (0..<min(36, 6 + Int(mass / 3))).map { _ -> SIMD3<Float> in
+            let a = rng.unit() * 7, d = rng.unit().squareRoot() * 1.1
+            return SIMD3(cos(a) * d, sin(a) * d * 0.75, 1.5 + rng.unit() * 2.5)
+        }
+        lumps.append(Lump(position: position, velocity: velocity, mass: mass, radius: radius,
+                          wait: wait, age: 0, bits: bits))
+    }
+
+    /// There is no wall at the window's edge: snow piled steeper than it can hold there flows over.
+    private mutating func shed(window i: Int, dt: Float) {
+        let n = windows[i].pile.h.count
+        var flowed = false
+        for side in 0..<2 {
+            for d in 0..<min(24, n) {
+                let c = side == 1 ? n - 1 - d : d
+                let extra = windows[i].pile.h[c] - (7 + Float(d) * 2.2) * Snow.depth / 38
+                guard extra > 0 else { continue }
+                let out = extra * min(1, dt * 7)
+                windows[i].pile.h[c] -= out
+                windows[i].over[side] += out
+                flowed = true
+            }
+        }
+        if flowed { windows[i].pile.slump(from: 0, to: n - 1, passes: 1) }
+
+        let frame = windows[i].frame
+        for side in 0..<2 {
+            while windows[i].over[side] >= Snow.grainMass {
+                windows[i].over[side] -= Snow.grainMass
+                guard flakes.count < Snow.maxFlakes else { continue }
+                var grain = Flake.grain(rng: &rng)
+                let out: Float = side == 1 ? 1 : -1
+                let edge = side == 1 ? frame.x + frame.w : frame.x
+                grain.kind = .dot
+                grain.isLoose = true
+                grain.position = SIMD2(edge + out * (1 + rng.unit() * 5), frame.y - rng.unit() * 6)
+                grain.velocity = SIMD2(windows[i].velocity.x * 0.4 + out * (8 + rng.unit() * 30), rng.unit() * 30)
+                flakes.append(grain)
+            }
+        }
+    }
+
+    mutating func dropLumps(dt: Float) {
+        var kept: [Lump] = []
+        for var lump in lumps {
+            lump.wait -= dt
+            if lump.wait > 0 {
+                kept.append(lump)
+                continue
+            }
+            lump.age += dt
+            let oldBottom = lump.position.y + lump.radius * 0.5
+            lump.velocity.y = min(lump.velocity.y + Snow.gravity * dt, 520)
+            lump.velocity.x *= exp(-0.5 * dt)
+            lump.position += lump.velocity * dt
+            if lump.velocity.y > 0, land(lump, from: oldBottom) { continue }
+            if lump.position.y < height, lump.position.x > -80, lump.position.x < width + 80 { kept.append(lump) }
+        }
+        lumps = kept
+    }
+
+    /// Puts a falling clod onto the first window top it crossed this step.
+    private mutating func land(_ lump: Lump, from oldBottom: Float) -> Bool {
+        let bottom = lump.position.y + lump.radius * 0.5
+        for i in windows.indices.reversed() {
+            let window = windows[i]
+            let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
+            guard c >= 0, c < window.pile.h.count else { continue }
+            let top = window.pile.h[c]
+            guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
+                  !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }
+            windows[i].pile.add(mass: lump.mass, at: c, radius: lump.radius)
+            for _ in 0..<Int(min(14, lump.radius).rounded(.up)) {
+                var powder = Flake.grain(rng: &rng)
+                powder.position = SIMD2(lump.position.x + (rng.unit() - 0.5) * lump.radius * 2, window.frame.y - top)
+                powder.velocity = SIMD2((rng.unit() - 0.5) * 90, -30 - rng.unit() * 60)
+                powder.isLoose = true
+                powder.ghost = 0.45
+                powder.kind = .dot
+                powder.z = 0.3
+                flakes.append(powder)
+            }
+            return true
+        }
+        return false
+    }
+}
+
+extension SnowWindow {
+    /// The cap slides across the window; what passes an edge is poured off by `shed`.
+    mutating func slide(dt: Float) {
+        guard slideSpeed != 0 || abs(slideOffset) >= 1 else { return }
+        let n = pile.h.count
+        slideOffset += slideSpeed * dt / Pile.column
+        let whole = slideOffset.rounded(.towardZero)
+        slideOffset -= whole
+        let k = min(max(Int(whole), -n), n)
+        if k > 0 {
+            for c in (n - k)..<n { over.y += pile.h[c] }
+            pile.h = Array(repeating: 0, count: k) + pile.h.prefix(n - k)
+        } else if k < 0 {
+            for c in 0..<(-k) { over.x += pile.h[c] }
+            pile.h = Array(pile.h.dropFirst(-k)) + Array(repeating: 0, count: -k)
+        }
+        if k != 0 { pile.slump(from: 0, to: n - 1, passes: 3) }
+        let speed = max(0, abs(slideSpeed) - Snow.friction * dt)
+        slideSpeed = slideSpeed < 0 ? -speed : speed
+    }
+
+    /// Any movement at all lets a little go: the cap lags behind, and the rims crumble.
+    mutating func creep(dx: Float, distance: Float) {
+        guard distance > 0 else { return }
+        let n = pile.h.count, part = min(0.5, distance * 0.0008)
+        slideOffset -= dx * 0.1 / Pile.column
+        for d in 0..<min(24, n) {
+            for side in 0..<2 {
+                let c = side == 1 ? n - 1 - d : d
+                let out = pile.h[c] * part
+                pile.h[c] -= out
+                over[side] += out
+            }
+        }
+    }
+}
