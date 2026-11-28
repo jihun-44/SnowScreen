@@ -223,7 +223,7 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
         }
         Native.step(handle, elapsed.coerceIn(0.001, 0.05).toFloat())
         surface.frame = Native.draw(handle)
-        // battery first: 20 frames a second for drifting snow, 60 while a window moves (less one vsync of slack)
-        schedule(if (Native.isQuick(handle, now)) 8 else 42)
+        // 30 frames a second for drifting snow, 60 while a window moves (less one vsync of slack)
+        schedule(if (Native.isQuick(handle, now)) 8 else 25)
     }
 }

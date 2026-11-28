@@ -268,7 +268,7 @@ void App::run(double stopAfter) {
         if (stopAfter > 0 && seconds() - began > stopAfter) break;
         if (!paused() && !armed) {
             // battery first: snow drifts slowly, only moving windows need 60; look twice a second when nobody is there
-            const int rate = away ? 2 : polling.isQuick(seconds()) ? 60 : resting ? 5 : 20;
+            const int rate = away ? 2 : polling.isQuick(seconds()) ? 60 : resting ? 5 : 30;
             LARGE_INTEGER due;
             due.QuadPart = -(10000000LL / rate);
             armed = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) != 0;

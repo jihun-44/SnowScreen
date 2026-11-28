@@ -15,7 +15,7 @@ struct MetalSnowView: UIViewRepresentable {
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.colorPixelFormat = .bgra8Unorm
         view.isUserInteractionEnabled = false
-        view.preferredFramesPerSecond = 20
+        view.preferredFramesPerSecond = 30
         view.contentScaleFactor = 1   // battery first: a quarter of the pixels, soft flakes hardly show it
         context.coordinator.prepare(view)
         view.delegate = context.coordinator
@@ -55,7 +55,7 @@ struct MetalSnowView: UIViewRepresentable {
         }
 
         private func frame(in view: MTKView) {
-            // battery first: 20 frames a second for drifting snow, 60 while a card is being dragged
+            // 30 frames a second for drifting snow, 60 while a card is being dragged
             view.preferredFramesPerSecond = Int(Pace.framesPerSecond(quick: model.isDragging))
             let now = CACurrentMediaTime()
             let elapsed = lastTime.map { now - $0 } ?? 1 / 60

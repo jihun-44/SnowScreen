@@ -1,8 +1,8 @@
 import Testing
 @testable import SnowCore
 
-@Test func idleFramesAreTwentyASecondAndMovingOnesSixty() {
-    #expect(Pace.framesPerSecond(quick: false) == 20)
+@Test func idleFramesAreThirtyASecondAndMovingOnesSixty() {
+    #expect(Pace.framesPerSecond(quick: false) == 30)
     #expect(Pace.framesPerSecond(quick: true) == 60)
     #expect(Pace.step(elapsed: 1.0 / 20) == 0.05)          // slow frames must not slow the snow down
     #expect(Pace.step(elapsed: 3) == 0.05)
