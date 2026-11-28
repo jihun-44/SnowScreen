@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">눈 오는 화면</string>
+    <string name="blow">눈 날리기</string>
+    <string name="disclosure">다른 앱 창 위에 눈을 쌓으려면 접근성 권한이 필요해요. 열린 창의 위치와 크기, 어느 앱의 창인지만 사용하고, 화면의 글자나 내용은 읽지 않아요. 아무것도 저장하거나 보내지 않아요(인터넷 권한이 없어요).</string>
+</resources>

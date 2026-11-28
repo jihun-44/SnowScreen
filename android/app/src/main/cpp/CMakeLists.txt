@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(snow CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core/src)
+add_library(snow SHARED jni.cpp ${CORE}/world.cpp ${CORE}/draw.cpp)
+target_include_directories(snow PRIVATE ${CORE})
+target_compile_options(snow PRIVATE -O2)
