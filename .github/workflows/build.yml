@@ -1,0 +1,39 @@
+name: build
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: core/test.sh
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S windows -B windows/build -A x64
+      - run: cmake --build windows/build --config Release
+      - name: Core checks (MSVC)
+        run: windows/build/Release/coretest.exe
+      - name: Drawing self test
+        shell: pwsh
+        run: |
+          $p = Start-Process windows/build/Release/SnowScreen.exe -ArgumentList '--selftest', 'selftest.txt' -Wait -PassThru
+          Get-Content selftest.txt
+          exit $p.ExitCode
+      - name: Run for five seconds
+        shell: pwsh
+        run: |
+          $p = Start-Process windows/build/Release/SnowScreen.exe -ArgumentList '--smoke' -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'did not exit' }
+          "exit code $($p.ExitCode)"
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowScreen-windows
+          path: windows/build/Release/SnowScreen.exe
