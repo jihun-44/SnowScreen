@@ -165,11 +165,12 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
         lastFrame = 0
     }
 
-    private fun schedule() {
+    /** Asks for the next frame after `delayMillis`, so the CPU sleeps through the vsyncs in between. */
+    private fun schedule(delayMillis: Long = 0) {
         handler.removeCallbacks(wake)
         if (!scheduled && world != 0L) {
             scheduled = true
-            Choreographer.getInstance().postFrameCallback(this)
+            Choreographer.getInstance().postFrameCallbackDelayed(this, delayMillis)
         }
     }
 
@@ -203,13 +204,7 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
         val surface = view ?: return
         if (handle == 0L) return
         val now = frameTimeNanos / 1e9
-        // snow drifts slowly, so 30 frames a second; 60 while a window is moving
-        val interval = if (Native.isQuick(handle, now)) 1.0 / 60 else 1.0 / 30
         val elapsed = if (lastFrame == 0L) 1.0 / 60 else (frameTimeNanos - lastFrame) / 1e9
-        if (!resting && elapsed < interval - 0.004) {
-            schedule()
-            return
-        }
         lastFrame = frameTimeNanos
         if (Native.shouldRead(handle, now)) {
             val (ids, frames) = appWindows()
@@ -223,11 +218,12 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
             }
         }
         if (resting) {
-            handler.postDelayed(wake, 200)   // nothing to see: look again a few times a second
+            handler.postDelayed(wake, 1000)   // nothing to see; window events wake it sooner
             return
         }
-        Native.step(handle, elapsed.coerceIn(0.001, 0.033).toFloat())
+        Native.step(handle, elapsed.coerceIn(0.001, 0.05).toFloat())
         surface.frame = Native.draw(handle)
-        schedule()
+        // battery first: 20 frames a second for drifting snow, 60 while a window moves (less one vsync of slack)
+        schedule(if (Native.isQuick(handle, now)) 8 else 42)
     }
 }

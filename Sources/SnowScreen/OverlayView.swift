@@ -19,9 +19,10 @@ final class OverlayView: NSView {
 
     override func makeBackingLayer() -> CALayer { metalLayer }
 
-    /// Keeps the pixels matched to the view and the display's scale.
+    /// One pixel per point even on Retina: a quarter of the pixels to draw and composite, and soft
+    /// flakes hardly show the difference.
     func fitDrawable() {
-        let scale = window?.backingScaleFactor ?? 2
+        let scale: CGFloat = 1
         metalLayer.contentsScale = scale
         let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         if metalLayer.drawableSize != size { metalLayer.drawableSize = size }

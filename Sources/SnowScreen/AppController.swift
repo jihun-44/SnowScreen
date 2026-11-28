@@ -32,6 +32,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let holidayItem = NSMenuItem(title: "크리스마스 장식", action: #selector(toggleHoliday), keyEquivalent: "")
     private var holiday = Holiday(seed: UInt64.random(in: .min ... .max))
     private var isFullScreen = false
+    private var isAway = false
     private var showsVisitors = false      // visitors are on the resting screen and must be wiped after
     private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
@@ -148,16 +149,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.orderFrontRegardless()
         view.fitDrawable()
         let link = view.displayLink(target: self, selector: #selector(tick))
-        link.preferredFrameRateRange = frameRate(quick: false)
+        link.preferredFrameRateRange = frameRate(Pace.framesPerSecond(quick: false))
         link.isPaused = !pauses.isEmpty
         link.add(to: .main, forMode: .common)
         self.link = link
     }
 
-    /// 60 frames a second while a window may be moving, 30 otherwise: the snow drifts slowly.
-    private func frameRate(quick: Bool) -> CAFrameRateRange {
-        let rate: Float = quick ? 60 : 30
-        return CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+    private func frameRate(_ rate: Float) -> CAFrameRateRange {
+        CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+    }
+
+    private func setFrameRate(_ rate: Float, on link: CADisplayLink) {
+        if link.preferredFrameRateRange.preferred != rate { link.preferredFrameRateRange = frameRate(rate) }
     }
 
     private func stop() {
@@ -190,6 +193,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func tick(_ link: CADisplayLink) {
         guard var world, let screen else { return }
+        let anyInput = CGEventType(rawValue: ~0)!
+        if Pace.isAway(secondsSinceInput: CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                                                 eventType: anyInput)) {
+            if !isAway { present(nil) }
+            isAway = true
+            setFrameRate(5, on: link)     // just often enough to notice the return
+            return
+        }
+        if isAway {
+            isAway = false
+            lastTime = nil
+            world.settle()
+            polling.force()
+        }
         self.world = nil          // hand over, so the arrays are changed in place rather than copied
         defer { self.world = world }
 
@@ -217,12 +234,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
-        let frameTime = Float(min(max(elapsed, 0.001), 0.033))
+        let frameTime = Pace.step(elapsed: elapsed)
         let ground = usableArea(of: screen).y + usableArea(of: screen).h
         if showsHoliday, !isFullScreen {
             holiday.step(dt: frameTime, width: world.width, height: world.height, ground: ground)
         }
         let visitors = showsHoliday ? holiday.visitors : []
+        // resting with nobody passing by: wake only as often as the window list is read
+        setFrameRate(isResting && visitors.isEmpty ? 5 : Pace.framesPerSecond(quick: polling.isQuick(at: link.timestamp)),
+                     on: link)
         if isResting {
             // the snow rests behind covering windows, but visitors pass in front of them
             if !isFullScreen, !visitors.isEmpty || showsVisitors {
@@ -231,8 +251,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
-        let rate = frameRate(quick: polling.isQuick(at: link.timestamp))
-        if link.preferredFrameRateRange.preferred != rate.preferred { link.preferredFrameRateRange = rate }
 
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screen.frame.minX), Float(screen.frame.maxY - mouse.y))

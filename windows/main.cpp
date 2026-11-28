@@ -18,6 +18,7 @@ namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 enum Command : UINT { toggleSnow = 1, blowSnow, amountLight, amountNormal, amountHeavy, togglePiles, toggleStartup, quit };
 enum PauseReason : unsigned { locked = 1, suspended = 2, displayOff = 4, batterySaver = 8 };
+constexpr DWORD awayAfter = 5 * 60 * 1000;   // no input for this long: nobody is watching
 const wchar_t* const settingsKey = L"Software\\SnowScreen";
 const wchar_t* const runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
@@ -103,7 +104,7 @@ private:
     double lastTime = -1;
     POINT lastCursor = {};
     bool hasCursor = false, resting = false, on = true, piles = true;
-    bool visible = false, altMasked = false;
+    bool visible = false, altMasked = false, away = false;
     snow::Amount amount = snow::Amount::normal;
     unsigned pauses = 0;
     UINT taskbarCreated = 0;
@@ -210,6 +211,12 @@ void App::tick() {
     const double now = seconds();
     const double elapsed = lastTime < 0 ? 1.0 / 60 : now - lastTime;
     lastTime = now;
+    LASTINPUTINFO input = {sizeof(LASTINPUTINFO), 0};
+    away = GetLastInputInfo(&input) && GetTickCount() - input.dwTime >= awayAfter;
+    if (away) {
+        if (visible) blank();
+        return;
+    }
     if (!graphics && !rebuild()) return;   // after a lost device; tried again next tick
 
     const bool pointerDown = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
@@ -248,7 +255,7 @@ void App::tick() {
         lastCursor = cursor;
         hasCursor = true;
     }
-    world->step(static_cast<float>(std::clamp(elapsed, 0.001, 0.033)));
+    world->step(static_cast<float>(std::clamp(elapsed, 0.001, 0.05)));
     snow::buildDrawList(*world, list);
     if (!graphics->draw(list)) graphics.reset();
     else setVisible(true);
@@ -260,7 +267,8 @@ void App::run(double stopAfter) {
     while (running) {
         if (stopAfter > 0 && seconds() - began > stopAfter) break;
         if (!paused() && !armed) {
-            const int rate = polling.isQuick(seconds()) ? 60 : 30;   // snow drifts slowly; windows do not
+            // battery first: snow drifts slowly, only moving windows need 60; look twice a second when nobody is there
+            const int rate = away ? 2 : polling.isQuick(seconds()) ? 60 : resting ? 5 : 20;
             LARGE_INTEGER due;
             due.QuadPart = -(10000000LL / rate);
             armed = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) != 0;
