@@ -28,6 +28,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
     private let lowPowerItem = NSMenuItem(title: "저전력 모드라 쉬는 중", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "맥 켤 때 자동 실행", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    private var showsHoliday = UserDefaults.standard.object(forKey: "holiday") as? Bool ?? true
+    private let holidayItem = NSMenuItem(title: "크리스마스 장식", action: #selector(toggleHoliday), keyEquivalent: "")
+    private var holiday = Holiday(seed: UInt64.random(in: .min ... .max))
+    private var isFullScreen = false
+    private var showsVisitors = false      // visitors are on the resting screen and must be wiped after
     private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
@@ -79,6 +84,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pileItem.target = self
         pileItem.state = pilesSnow ? .on : .off
         menu.addItem(pileItem)
+        holidayItem.target = self
+        holidayItem.state = showsHoliday ? .on : .off
+        menu.addItem(holidayItem)
         loginItem.target = self
         menu.addItem(loginItem)
         menu.delegate = self
@@ -192,7 +200,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windows = WindowList.current(excludingPID: getpid())
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
             // nothing to show: a full-screen window, or windows covering everything snow could be seen on
-            if WindowList.hasFullScreen(windows, screen: bounds)
+            isFullScreen = WindowList.hasFullScreen(windows, screen: bounds)
+            if isFullScreen
                 || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset) {
                 if !isResting { present(nil) }
                 isResting = true
@@ -208,7 +217,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
-        if isResting { return }
+        let frameTime = Float(min(max(elapsed, 0.001), 0.033))
+        let ground = usableArea(of: screen).y + usableArea(of: screen).h
+        if showsHoliday, !isFullScreen {
+            holiday.step(dt: frameTime, width: world.width, height: world.height, ground: ground)
+        }
+        let visitors = showsHoliday ? holiday.visitors : []
+        if isResting {
+            // the snow rests behind covering windows, but visitors pass in front of them
+            if !isFullScreen, !visitors.isEmpty || showsVisitors {
+                present(nil, visitors: visitors)
+                showsVisitors = !visitors.isEmpty
+            }
+            return
+        }
         let rate = frameRate(quick: polling.isQuick(at: link.timestamp))
         if link.preferredFrameRateRange.preferred != rate.preferred { link.preferredFrameRateRange = rate }
 
@@ -219,12 +241,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         lastCursor = cursor
 
-        world.step(dt: Float(min(max(elapsed, 0.001), 0.033)))
-        present(world)
+        world.step(dt: frameTime)
+        present(world, visitors: visitors)
     }
 
-    /// Draws the world, or clears the screen when there is none.
-    private func present(_ world: SnowWorld?) {
+    /// Draws the world and any visitors; with neither, clears the screen.
+    private func present(_ world: SnowWorld?, visitors: [Holiday.Visitor] = []) {
         view.fitDrawable()
         guard let drawable = view.metalLayer.nextDrawable(), let buffer = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
@@ -232,12 +254,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        if let world {
-            renderer.draw(world, pass: pass, commandBuffer: buffer,
-                          viewSize: SIMD2(Float(view.bounds.width), Float(view.bounds.height)))
-        } else {
-            buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
-        }
+        renderer.draw(world, visitors: visitors, pass: pass, commandBuffer: buffer,
+                      viewSize: SIMD2(Float(view.bounds.width), Float(view.bounds.height)))
         buffer.present(drawable)
         buffer.commit()
     }
@@ -251,6 +269,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func blow() { world?.blow() }
+
+    @objc private func toggleHoliday() {
+        showsHoliday.toggle()
+        holidayItem.state = showsHoliday ? .on : .off
+        UserDefaults.standard.set(showsHoliday, forKey: "holiday")
+        if showsHoliday { holiday = Holiday(seed: UInt64.random(in: .min ... .max)) }
+        if !showsHoliday, isResting { present(nil) }
+    }
 
     @objc private func togglePiling() {
         pilesSnow.toggle()

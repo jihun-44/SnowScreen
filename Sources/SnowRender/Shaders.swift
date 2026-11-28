@@ -43,6 +43,25 @@ vertex SolidOut solidVertex(uint vertexID [[vertex_id]], const device Solid *ver
 
 fragment float4 solidFragment(SolidOut in [[stage_in]]) { return in.color; }
 
+struct Picture { float2 center; float2 size; float angle; float facing; };
+struct PictureOut { float4 position [[position]]; float2 uv; };
+
+vertex PictureOut pictureVertex(uint vertexID [[vertex_id]], constant Picture &p [[buffer(0)]],
+                                constant float2 &view [[buffer(1)]]) {
+    float2 corner = float2(vertexID & 1, vertexID >> 1);
+    float2 local = (corner - 0.5) * p.size;
+    float c = cos(p.angle), n = sin(p.angle);
+    PictureOut out;
+    out.position = place(p.center + float2(local.x * c - local.y * n, local.x * n + local.y * c), view);
+    out.uv = float2(p.facing < 0 ? 1 - corner.x : corner.x, corner.y);
+    return out;
+}
+
+fragment float4 pictureFragment(PictureOut in [[stage_in]], texture2d<float> art [[texture(1)]]) {
+    constexpr sampler smooth(filter::linear);
+    return art.sample(smooth, in.uv);
+}
+
 struct EraseOut { float4 position [[position]]; float2 offset; float2 half_size [[flat]]; };
 
 vertex EraseOut eraseVertex(uint vertexID [[vertex_id]], constant float4 &frame [[buffer(0)]],

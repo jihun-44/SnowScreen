@@ -4,7 +4,7 @@ import Testing
 @testable import SnowRender
 
 /// Draws a 400×400 pt world off screen and returns the alpha of the asked pixels.
-private func alpha(_ world: SnowWorld, at points: [(Int, Int)]) throws -> [UInt8] {
+private func alpha(_ world: SnowWorld, visitors: [Holiday.Visitor] = [], at points: [(Int, Int)]) throws -> [UInt8] {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try Renderer(device: device, pixelFormat: .bgra8Unorm)
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 400, height: 400, mipmapped: false)
@@ -18,7 +18,7 @@ private func alpha(_ world: SnowWorld, at points: [(Int, Int)]) throws -> [UInt8
     pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
     let queue = try #require(device.makeCommandQueue())
     let buffer = try #require(queue.makeCommandBuffer())
-    renderer.draw(world, pass: pass, commandBuffer: buffer, viewSize: SIMD2(400, 400))
+    renderer.draw(world, visitors: visitors, pass: pass, commandBuffer: buffer, viewSize: SIMD2(400, 400))
     buffer.commit()
     buffer.waitUntilCompleted()
     #expect(buffer.error == nil)
@@ -75,4 +75,15 @@ private func flake(z: Float, in world: inout SnowWorld) {
     let result = try alpha(scene, at: [(200, 197), (120, 197)])
     #expect(result[0] == 0)
     #expect(result[1] > 200)
+}
+
+@Test func visitorsPassInFrontOfWindows() throws {
+    var scene = world([back])
+    scene.windows[0].pile.fill(ratio: 0)
+    var holiday = Holiday(seed: 3)
+    for _ in 0..<(30 * 30) { holiday.step(dt: 1 / 30, width: 400, height: 400, ground: 277) }
+    var snowman = try #require(holiday.visitors.first { $0.kind == .snowman })
+    snowman.position = SIMD2(200, 250)
+    snowman.tilt = 0
+    #expect(try alpha(scene, visitors: [snowman], at: [(200, 255)])[0] > 200)
 }
