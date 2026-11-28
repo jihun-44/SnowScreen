@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 
 public enum WindowList {
+#if os(macOS)   // iPadOS has no list of other apps' windows
     /// `raw` is front to back, as CoreGraphics lists it; the result is back to front.
     /// Only number, layer, alpha, owner and bounds are read: never titles.
     public static func parse(_ raw: [[String: Any]], excludingPID: Int32) -> [WindowSnapshot] {
@@ -25,6 +26,7 @@ public enum WindowList {
         let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
         return parse(raw, excludingPID: excludingPID)
     }
+#endif
 
     /// True when nothing would be seen: windows cover the whole usable area and no window top
     /// that can hold snow shows. `windows` is back to front.

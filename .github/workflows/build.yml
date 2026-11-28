@@ -53,3 +53,17 @@ jobs:
         with:
           name: SnowScreen-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
+  ipad:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ipad/make-playground.sh
+      - name: Build for the iPad simulator
+        run: |
+          cd ipad/build/SnowScreen.swiftpm
+          xcodebuild -scheme SnowScreen -destination 'generic/platform=iOS Simulator' -quiet build
+      - run: cd ipad/build && ditto -c -k --keepParent SnowScreen.swiftpm SnowScreen-ipad.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowScreen-ipad
+          path: ipad/build/SnowScreen-ipad.zip
