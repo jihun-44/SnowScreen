@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -20,8 +21,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * Draws the snow in an accessibility overlay (touches pass through it) and follows the other windows.
- * Only window bounds, stacking order and the package name carried by window events are used:
- * on-screen content is never read.
+ * Only window bounds, stacking order and each window's package name are used:
+ * on-screen text and content are never read.
  */
 class SnowService : AccessibilityService(), Choreographer.FrameCallback {
     companion object {
@@ -37,7 +38,7 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
     private var resting = false
     private var scheduled = false
     private val packages = HashMap<Int, String>()   // window id -> app, learned from window events
-    private var launchers = emptySet<String>()
+    private var launcher: String? = null
     private var width = 0f
     private var height = 0f
     private var topInset = 0f
@@ -58,9 +59,6 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
     override fun onServiceConnected() {
         settings = Settings(this)
         windowManager = getSystemService(WindowManager::class.java)
-        launchers = packageManager
-            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-            .map { it.activityInfo.packageName }.toSet()
         registerReceiver(power, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -116,6 +114,10 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
             pause()
             return
         }
+        // only the default home: other apps that can act as home (Settings has a fallback one) are apps
+        launcher = packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
         if (world == 0L) start() else Native.settle(world)
         schedule()
     }
@@ -171,12 +173,16 @@ class SnowService : AccessibilityService(), Choreographer.FrameCallback {
         }
     }
 
+    /** Windows open before the service started sent no event: ask the root node for its package, nothing else. */
+    private fun packageOf(window: AccessibilityWindowInfo): String? =
+        packages[window.id] ?: window.root?.packageName?.toString()?.also { packages[window.id] = it }
+
     /** Application windows back to front, without the home screen: that is open desktop. */
     private fun appWindows(): Pair<LongArray, FloatArray> {
         val density = resources.displayMetrics.density
         val bounds = Rect()
         val found = windows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && packages[it.id] !in launchers }
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && packageOf(it) != launcher }
             .sortedBy { it.layer }
         val ids = LongArray(found.size)
         val frames = FloatArray(found.size * 4)

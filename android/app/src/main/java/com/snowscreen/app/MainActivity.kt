@@ -2,6 +2,7 @@ package com.snowscreen.app
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings as SystemSettings
 import android.view.ViewGroup.LayoutParams
@@ -38,6 +39,14 @@ class MainActivity : Activity() {
         add(Button(this).apply {
             text = "접근성 설정 열기"
             setOnClickListener { startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        })
+        text("스위치가 회색이라 켤 수 없으면: 앱 정보를 열고 오른쪽 위 ⋮ > 제한된 설정 허용을 누른 뒤 다시 켜 주세요.", 14f)
+        add(Button(this).apply {
+            text = "앱 정보 열기"
+            setOnClickListener {
+                startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)))
+            }
         })
         add(Switch(this).apply {
             text = "눈 켜기"

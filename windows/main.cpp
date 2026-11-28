@@ -103,6 +103,7 @@ private:
     double lastTime = -1;
     POINT lastCursor = {};
     bool hasCursor = false, resting = false, on = true, piles = true;
+    bool visible = false, altMasked = false;
     snow::Amount amount = snow::Amount::normal;
     unsigned pauses = 0;
     UINT taskbarCreated = 0;
@@ -113,7 +114,14 @@ private:
     void tick();
     void pause(unsigned reason);
     void resume(unsigned reason);
-    void blank() { if (graphics && !graphics->clear()) graphics.reset(); }
+    // while nothing is drawn the overlay is hidden: a topmost window over a game or video costs it speed
+    void blank() { if (graphics && !graphics->clear()) graphics.reset(); setVisible(false); }
+    void setVisible(bool value) {
+        if (visible == value || !overlay) return;
+        visible = value;
+        ShowWindow(overlay, value ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (value) SetWindowPos(overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }
     void addTray();
     void removeTray();
     void showMenu();
@@ -182,7 +190,7 @@ bool App::start(HINSTANCE module) {
     SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA);
     measureScreen();
     if (!rebuild()) return false;
-    ShowWindow(overlay, SW_SHOWNOACTIVATE);
+    setVisible(true);
 
     icon = makeIcon();
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -223,14 +231,27 @@ void App::tick() {
     POINT cursor = {};
     if (GetCursorPos(&cursor)) {
         const bool moved = hasCursor && (cursor.x != lastCursor.x || cursor.y != lastCursor.y);
-        if (moved && (GetAsyncKeyState(VK_MENU) & 0x8000))
+        const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+        if (!alt) altMasked = false;
+        if (moved && alt) {
             world->sweep({cursor.x / scale, cursor.y / scale}, (cursor.x - lastCursor.x) / scale);
+            if (!altMasked) {
+                // an unused key while Alt is down, so releasing Alt does not open the front app's menu bar
+                INPUT keys[2] = {};
+                keys[0].type = keys[1].type = INPUT_KEYBOARD;
+                keys[0].ki.wVk = keys[1].ki.wVk = 0xFF;
+                keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+                SendInput(2, keys, sizeof(INPUT));
+                altMasked = true;
+            }
+        }
         lastCursor = cursor;
         hasCursor = true;
     }
     world->step(static_cast<float>(std::clamp(elapsed, 0.001, 0.033)));
     snow::buildDrawList(*world, list);
     if (!graphics->draw(list)) graphics.reset();
+    else setVisible(true);
 }
 
 void App::run(double stopAfter) {
