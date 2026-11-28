@@ -45,7 +45,8 @@ enum SpriteAtlas {
     }
 
     private static func glow(core: CGFloat, in context: CGContext) {
-        let colors = [1, 208.0 / 255, 0].map { CGColor(red: 1, green: 1, blue: 1, alpha: $0) }
+        let alphas: [CGFloat] = [1, 208.0 / 255, 0]   // typed: the iOS SDK cannot infer it
+        let colors = alphas.map { CGColor(red: 1, green: 1, blue: 1, alpha: $0) }
         guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
                                         locations: [0, core, 1]) else { return }
         context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero,
