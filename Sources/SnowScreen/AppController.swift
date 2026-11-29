@@ -217,7 +217,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windows = WindowList.current(excludingPID: getpid())
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
             // nothing to show: a full-screen window, or windows covering everything snow could be seen on
-            isFullScreen = WindowList.hasFullScreen(windows, screen: bounds)
+            isFullScreen = WindowList.hasFullScreen(windows, screen: bounds, topInset: world.topInset)
             if isFullScreen
                 || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset) {
                 if !isResting { present(nil) }
@@ -245,7 +245,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                      on: link)
         if isResting {
             // the snow rests behind covering windows, but visitors pass in front of them
-            if !isFullScreen, !visitors.isEmpty || showsVisitors {
+            if isFullScreen {
+                if showsVisitors { present(nil) }      // nobody barges into a full-screen app
+                showsVisitors = false
+            } else if !visitors.isEmpty || showsVisitors {
                 present(nil, visitors: visitors)
                 showsVisitors = !visitors.isEmpty
             }

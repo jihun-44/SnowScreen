@@ -52,10 +52,12 @@ public enum WindowList {
         return true
     }
 
-    public static func hasFullScreen(_ windows: [WindowSnapshot], screen: Rect) -> Bool {
+    /// A window as wide as the screen that runs from the top (or just under the menu bar, as full-screen
+    /// apps do on notched Macs) to the very bottom, over the Dock's place.
+    public static func hasFullScreen(_ windows: [WindowSnapshot], screen: Rect, topInset: Float = 0) -> Bool {
         windows.contains { window in
             let f = window.frame
-            return f.x <= screen.x + 1 && f.y <= screen.y + 1
+            return f.x <= screen.x + 1 && f.y <= screen.y + topInset + 1
                 && f.x + f.w >= screen.x + screen.w - 1 && f.y + f.h >= screen.y + screen.h - 1
         }
     }

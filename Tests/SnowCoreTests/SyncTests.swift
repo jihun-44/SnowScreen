@@ -117,5 +117,9 @@ private func entry(id: Int, layer: Int = 0, alpha: Double = 1, pid: Int = 10, wi
 @Test func fullScreenIsDetected() {
     let screen = Rect(x: 0, y: 0, w: 1000, h: 800)
     #expect(WindowList.hasFullScreen([snap(1, x: 0, y: 0, w: 1000, h: 800)], screen: screen))
-    #expect(!WindowList.hasFullScreen([snap(1, x: 0, y: 25, w: 1000, h: 775)], screen: screen))
+    // on a notched Mac a full-screen app starts under the menu bar and runs to the very bottom
+    #expect(WindowList.hasFullScreen([snap(1, x: 0, y: 25, w: 1000, h: 775)], screen: screen, topInset: 25))
+    // a maximised window stops above the Dock
+    #expect(!WindowList.hasFullScreen([snap(1, x: 0, y: 25, w: 1000, h: 700)], screen: screen, topInset: 25))
+    #expect(!WindowList.hasFullScreen([snap(1, x: 0, y: 60, w: 1000, h: 740)], screen: screen, topInset: 25))
 }
