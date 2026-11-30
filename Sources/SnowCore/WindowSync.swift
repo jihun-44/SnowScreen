@@ -52,14 +52,16 @@ public enum WindowList {
         return true
     }
 
-    /// A window as wide as the screen that runs from the top (or just under the menu bar, as full-screen
-    /// apps do on notched Macs) to the very bottom, over the Dock's place.
+    /// Screen-wide windows that together run from the top (or just under the menu bar, as full-screen
+    /// apps do on notched Macs) to the very bottom, over the Dock's place. Browsers split a full-screen
+    /// window into tab bar, bookmark bar and page, so one window alone is not enough to look for.
     public static func hasFullScreen(_ windows: [WindowSnapshot], screen: Rect, topInset: Float = 0) -> Bool {
-        windows.contains { window in
-            let f = window.frame
-            return f.x <= screen.x + 1 && f.y <= screen.y + topInset + 1
-                && f.x + f.w >= screen.x + screen.w - 1 && f.y + f.h >= screen.y + screen.h - 1
-        }
+        let wide = windows.map(\.frame)
+            .filter { $0.x <= screen.x + 1 && $0.x + $0.w >= screen.x + screen.w - 1 }
+            .sorted { $0.y < $1.y }
+        var reach = screen.y + topInset + 1          // how far down they cover without a gap
+        for f in wide where f.y <= reach { reach = max(reach, f.y + f.h) }
+        return reach >= screen.y + screen.h - 1
     }
 }
 
