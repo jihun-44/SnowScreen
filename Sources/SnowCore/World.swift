@@ -6,10 +6,10 @@ enum Snow {
     static let maxFlakes = 7000
     static let grainMass: Float = 1.3
     // pt/s²: starts sliding / whole cap goes / dropped from under it
-    static let slip: Float = 5000
+    static let slip: Float = 4500
     static let fling: Float = 24000
     static let lift: Float = 12000
-    static let friction: Float = 900
+    static let friction: Float = 800
     static let maxSlide: Float = 200
 }
 
@@ -46,6 +46,7 @@ public struct SnowWindow: Sendable {
     var slideSpeed: Float = 0
     var slideOffset: Float = 0
     var over = SIMD2<Float>.zero          // snow waiting to pour off the left (x) and right (y) edge
+    public internal(set) var plow: Plow?
 }
 
 public struct Flake: Sendable {
@@ -92,6 +93,8 @@ public struct SnowWorld: Sendable {
     public internal(set) var lumps: [Lump] = []
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
+    public var plows = true
+    public var plowOnly: UInt32?          // the one surface the plow may clear; nil for any window
     public var amount: SnowAmount { didSet { thinOut() } }
     /// Off: snow only falls, and nothing settles on the windows.
     public var pilesSnow = true { didSet { if !pilesSnow { clearPiles() } } }
@@ -111,7 +114,10 @@ public struct SnowWorld: Sendable {
     public mutating func step(dt: Float) {
         time += dt
         finishClosing()
-        for i in windows.indices { move(window: i, dt: dt) }
+        for i in windows.indices {
+            plow(window: i, dt: dt)
+            move(window: i, dt: dt)
+        }
         blowAway(dt: dt)
         spawn(dt: dt)
         dropLumps(dt: dt)

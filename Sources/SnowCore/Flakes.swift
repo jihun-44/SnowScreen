@@ -98,17 +98,17 @@ extension SnowWorld {
     /// nil if the flake did not cross this window top; otherwise whether it lives on.
     private mutating func touch(_ f: inout Flake, window i: Int, from oldY: Float) -> Bool? {
         // cheap rejection first: this runs for every flake against every window, every frame
-        guard oldY <= windows[i].previous.y, f.position.y >= windows[i].frame.y - 40,
+        guard oldY <= windows[i].previous.y + SnowWindow.corner, f.position.y >= windows[i].frame.y - 40,
               f.position.x >= windows[i].frame.x else { return nil }
         let window = windows[i]
         let at = f.position.x - window.frame.x
         let c = Int(floor(at / Pile.column))
         guard !window.isUnderMenuBar, c >= 0, c < window.pile.h.count else { return nil }
-        let top = window.pile.h[c]
+        let top = window.pile.h[c] - SnowWindow.drop(at: at, width: window.frame.w)
         guard oldY <= window.previous.y - top, f.position.y >= window.frame.y - top,
               !isCovered(SIMD2(f.position.x, window.frame.y - 1), above: i) else { return nil }
         // the fuller or steeper the spot, the more likely the grain slides on instead of staying
-        let full = top / window.pile.cap[c]
+        let full = window.pile.h[c] / window.pile.cap[c]
         let steep = abs(window.pile.slope(at: c)) > 0.35 && full > 0.3
         if rng.unit() < (steep ? 0.8 : (full - 0.45) / 0.35) {
             let direction: Float = at < window.frame.w / 2 ? -1 : 1
@@ -128,16 +128,21 @@ extension SnowWorld {
         let window = windows[i]
         let n = window.pile.h.count
         let slope = window.pile.slope(at: Int(floor(ride.at / Pile.column)))
-        ride.speed = (ride.speed + (ride.direction * 70 - slope * 450) * dt) * exp(-1.4 * dt)
+        // steeper and steeper as the corner curves away
+        let fromEdge = max(0, min(ride.at, window.frame.w - ride.at))
+        let curve = ride.direction * 400 * max(0, 1 - fromEdge / SnowWindow.corner)
+        ride.speed = (ride.speed + (ride.direction * 70 - slope * 450 + curve) * dt) * exp(-1.4 * dt)
         ride.at += ride.speed * dt
         if ride.at < 0 || ride.at >= Float(n) * Pile.column {   // over the edge: fall from here
-            f.position.x = ride.at < 0 ? window.frame.x - 2 : window.frame.x + window.frame.w + 2
-            f.velocity = SIMD2(ride.speed, 15)
+            f.position = SIMD2(ride.at < 0 ? window.frame.x - 2 : window.frame.x + window.frame.w + 2,
+                               window.frame.y + SnowWindow.corner)
+            f.velocity = SIMD2(ride.speed * 0.4, 40)
             f.ride = nil
             return true
         }
         let c = Int(ride.at / Pile.column)
-        f.position = SIMD2(window.frame.x + ride.at, window.frame.y - window.pile.h[c] - 1)
+        let drop = SnowWindow.drop(at: ride.at, width: window.frame.w)
+        f.position = SIMD2(window.frame.x + ride.at, window.frame.y + drop - window.pile.h[c] - 1)
         ride.time -= dt
         f.ride = ride
         if ride.time > 0 { return true }

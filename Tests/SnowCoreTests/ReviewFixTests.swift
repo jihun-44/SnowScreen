@@ -6,6 +6,7 @@ private let dt: Float = 1 / 30
 private func snowy(_ windows: [WindowSnapshot]) -> SnowWorld {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 12)
     world.spawnsSnow = false
+    world.plows = false
     world.flakes = []
     world.sync(windows)
     for i in world.windows.indices { world.windows[i].pile.fill(ratio: 1) }

@@ -52,14 +52,24 @@ public enum WindowList {
         return true
     }
 
-    /// A window as wide as the screen that runs from the top (or just under the menu bar, as full-screen
-    /// apps do on notched Macs) to the very bottom, over the Dock's place.
+    /// Screen-wide windows that together run from the top (or just under the menu bar, as full-screen
+    /// apps do on notched Macs) to the very bottom, over the Dock's place. Browsers split a full-screen
+    /// window into tab bar, bookmark bar and page, so one window alone is not enough to look for.
     public static func hasFullScreen(_ windows: [WindowSnapshot], screen: Rect, topInset: Float = 0) -> Bool {
-        windows.contains { window in
-            let f = window.frame
-            return f.x <= screen.x + 1 && f.y <= screen.y + topInset + 1
-                && f.x + f.w >= screen.x + screen.w - 1 && f.y + f.h >= screen.y + screen.h - 1
+        // written out in steps: one chained expression is too much for the iPad compiler
+        let left: Float = screen.x + 1, right: Float = screen.x + screen.w - 1
+        var wide: [Rect] = []
+        for window in windows where window.frame.x <= left {
+            if window.frame.x + window.frame.w >= right { wide.append(window.frame) }
         }
+        wide.sort { (a: Rect, b: Rect) -> Bool in a.y < b.y }
+        var reach: Float = screen.y + topInset + 1   // how far down they cover without a gap
+        for f in wide where f.y <= reach {
+            let bottom: Float = f.y + f.h
+            reach = max(reach, bottom)
+        }
+        let end: Float = screen.y + screen.h - 1
+        return reach >= end
     }
 }
 
@@ -156,6 +166,7 @@ extension SnowWindow {
     mutating func clearSnow() {
         for c in pile.h.indices { pile.h[c] = 0 }
         over = .zero
+        plow = nil
     }
 
     /// Forgets any motion, as if the window had always been at `origin`.

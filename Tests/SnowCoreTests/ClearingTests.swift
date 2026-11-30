@@ -4,6 +4,7 @@ import Testing
 private func snowy(_ windows: [WindowSnapshot]) -> SnowWorld {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 9)
     world.spawnsSnow = false
+    world.plows = false
     world.flakes = []
     world.sync(windows)
     return world

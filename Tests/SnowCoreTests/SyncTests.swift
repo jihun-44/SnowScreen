@@ -14,6 +14,7 @@ private func run(_ world: inout SnowWorld, steps: Int) {
 private func snowy(_ windows: [WindowSnapshot], topInset: Float = 0) -> SnowWorld {
     var world = SnowWorld(width: 1000, height: 800, topInset: topInset, seed: 3)
     world.spawnsSnow = false
+    world.plows = false
     world.flakes = []
     world.sync(windows)
     for i in world.windows.indices { world.windows[i].pile.fill(ratio: 1) }
@@ -122,4 +123,16 @@ private func entry(id: Int, layer: Int = 0, alpha: Double = 1, pid: Int = 10, wi
     // a maximised window stops above the Dock
     #expect(!WindowList.hasFullScreen([snap(1, x: 0, y: 25, w: 1000, h: 700)], screen: screen, topInset: 25))
     #expect(!WindowList.hasFullScreen([snap(1, x: 0, y: 60, w: 1000, h: 740)], screen: screen, topInset: 25))
+}
+
+@Test func chromeFullScreenInPiecesIsDetected() {
+    // what a 1280×832 notched Mac really listed while Chrome was full screen
+    let screen = Rect(x: 0, y: 0, w: 1280, h: 832)
+    let chrome = [snap(1, x: 0, y: 29, w: 1280, h: 41), snap(2, x: 0, y: 70, w: 1280, h: 81),
+                  snap(3, x: 0, y: 29, w: 1280, h: 158), snap(4, x: 0, y: 151, w: 1280, h: 681)]
+    #expect(WindowList.hasFullScreen(chrome, screen: screen, topInset: 29))
+    #expect(!WindowList.hasFullScreen([chrome[0], chrome[3]], screen: screen, topInset: 29))     // a gap between
+    #expect(!WindowList.hasFullScreen(Array(chrome.prefix(3)), screen: screen, topInset: 29))    // stops short
+    let halves = [snap(1, x: 0, y: 29, w: 640, h: 803), snap(2, x: 640, y: 29, w: 640, h: 803)]
+    #expect(!WindowList.hasFullScreen(halves, screen: screen, topInset: 29))
 }
