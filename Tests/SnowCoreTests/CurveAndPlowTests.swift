@@ -74,3 +74,15 @@ private func run(_ world: inout SnowWorld, seconds: Float) {
     run(&narrow, seconds: 1)
     #expect(narrow.windows[0].plow == nil)
 }
+
+@Test(arguments: SnowAmount.allCases)
+func thePlowShowsUpWithinAFewMinutesAtEveryAmount(amount: SnowAmount) {
+    var scene = SnowWorld(width: 1280, height: 832, topInset: 29, seed: 4, amount: amount)
+    scene.sync([WindowSnapshot(id: 1, frame: Rect(x: 300, y: 400, w: 600, h: 300))])
+    var arrived: Int?
+    for second in 0..<240 where arrived == nil {
+        for _ in 0..<30 { scene.step(dt: 1 / 30) }
+        if scene.windows[0].plow != nil { arrived = second }
+    }
+    #expect(arrived != nil && arrived! >= 45, "\(amount) \(String(describing: arrived))")
+}

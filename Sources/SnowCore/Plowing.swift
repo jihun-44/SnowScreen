@@ -20,7 +20,7 @@ extension SnowWindow {
 }
 
 extension SnowWorld {
-    /// When a window's snow is nearly as deep as it can get, a plow pushes it all off one side.
+    /// When a window has gathered enough snow, a plow pushes it all off one side.
     mutating func plow(window i: Int, dt: Float) {
         windows[i].plowRest = max(0, windows[i].plowRest - dt)
         let width = windows[i].frame.w
@@ -68,7 +68,7 @@ extension SnowWorld {
         let window = windows[i], frame = window.frame
         guard plows, pilesSnow, gust <= 0, window.plowRest == 0, !window.isUnderMenuBar, frame.w >= 160,
               !windows.contains(where: { $0.plow != nil }),          // one at a time
-              window.pile.mass > 0.7 * window.pile.cap.reduce(0, +)
+              window.pile.mass > amount.plowFill * window.pile.cap.reduce(0, +)
         else { return false }
         return [0.25, 0.5, 0.75].allSatisfy { !isCovered(SIMD2(frame.x + frame.w * $0, frame.y - 1), above: i) }
     }
