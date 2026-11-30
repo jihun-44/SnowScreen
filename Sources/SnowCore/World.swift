@@ -94,6 +94,7 @@ public struct SnowWorld: Sendable {
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
     public var plows = true
+    public var plowOnly: UInt32?          // the one surface the plow may clear; nil for any window
     public var amount: SnowAmount { didSet { thinOut() } }
     /// Off: snow only falls, and nothing settles on the windows.
     public var pilesSnow = true { didSet { if !pilesSnow { clearPiles() } } }

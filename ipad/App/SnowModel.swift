@@ -38,6 +38,7 @@ final class SnowModel: ObservableObject {
         var fresh = SnowWorld(width: Float(size.width), height: Float(size.height), topInset: 0,
                               seed: UInt64.random(in: .min ... .max), amount: amount)
         fresh.pilesSnow = piles
+        fresh.plowOnly = WindowSnapshot.bottomSurface(width: fresh.width, height: fresh.height).id
         world = fresh
         if cards.isEmpty && nextID == 1 {
             addCard(in: size, at: CGPoint(x: size.width * 0.08, y: size.height * 0.34))
@@ -86,7 +87,8 @@ final class SnowModel: ObservableObject {
     func advance(dt: Float) -> SnowWorld? {
         guard var current = world else { return nil }
         world = nil                      // hand over, so arrays change in place rather than being copied
-        current.sync(cards.map { card in
+        // the bottom of the screen sits behind every card
+        current.sync([.bottomSurface(width: current.width, height: current.height)] + cards.map { card in
             WindowSnapshot(id: card.id, frame: Rect(x: Float(card.origin.x), y: Float(card.origin.y),
                                                     w: Float(card.size.width), h: Float(card.size.height)))
         })

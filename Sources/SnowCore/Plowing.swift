@@ -19,6 +19,14 @@ extension SnowWindow {
     }
 }
 
+extension WindowSnapshot {
+    /// A strip along the bottom of the screen that collects snow, for the iPad, which has no windows.
+    /// It reaches past both sides, so its rounded corners (and the plow's way in and out) are off screen.
+    public static func bottomSurface(width: Float, height: Float) -> WindowSnapshot {
+        WindowSnapshot(id: 0, frame: Rect(x: -40, y: height - 6, w: width + 80, h: 6))
+    }
+}
+
 extension SnowWorld {
     /// When a window's snow gets deep, a plow pushes it all off one side. Depth alone brings it.
     mutating func plow(window i: Int, dt: Float) {
@@ -64,7 +72,8 @@ extension SnowWorld {
 
     private func needsPlow(window i: Int) -> Bool {
         let window = windows[i], frame = window.frame
-        guard plows, pilesSnow, gust <= 0, !window.isUnderMenuBar, frame.w >= 160,
+        guard plows, plowOnly == nil || plowOnly == window.id, pilesSnow, gust <= 0, !window.isUnderMenuBar,
+              frame.w >= 160,
               !windows.contains(where: { $0.plow != nil }),          // one at a time
               window.pile.mass > 0.7 * window.pile.cap.reduce(0, +)
         else { return false }

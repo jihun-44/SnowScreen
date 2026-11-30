@@ -90,3 +90,28 @@ func atEveryAmountThePlowComesOnlyOnceTheSnowIsDeep(amount: SnowAmount, width: F
     }
     #expect(arrived && fillBefore >= 0.69, "\(amount) \(width): arrived \(arrived) at \(fillBefore)")
 }
+
+@Test func theBottomOfAScreenCanBeTheOnlyPlaceThePlowClears() {
+    // the iPad: a surface along the bottom, wider than the screen so its corners stay out of sight
+    let bottom = WindowSnapshot.bottomSurface(width: 1000, height: 800)
+    #expect(bottom.frame.x < -SnowWindow.corner && bottom.frame.x + bottom.frame.w > 1000 + SnowWindow.corner)
+    var scene = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 5)
+    scene.plowOnly = bottom.id
+    scene.sync([bottom, WindowSnapshot(id: 1, frame: Rect(x: 300, y: 300, w: 300, h: 100))])
+    scene.windows[1].pile.fill(ratio: 1)
+    for _ in 0..<30 { scene.step(dt: 1 / 30) }
+    #expect(scene.windows.allSatisfy { $0.plow == nil })        // a deep card brings nothing
+    scene.windows[0].pile.fill(ratio: 1)
+    scene.step(dt: 1 / 30)
+    #expect(scene.windows[0].plow != nil)
+    for _ in 0..<(30 * 30) { scene.step(dt: 1 / 30) }
+    #expect(scene.windows[0].plow == nil)
+    #expect(scene.windows[0].pile.mass < 0.25 * scene.windows[0].pile.cap.reduce(0, +))
+}
+
+@Test func fallingSnowSettlesAlongTheBottom() {
+    var scene = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 6)
+    scene.sync([.bottomSurface(width: 1000, height: 800)])
+    for _ in 0..<(60 * 30) { scene.step(dt: 1 / 30) }
+    #expect(scene.windows[0].pile.mass > 100)
+}
