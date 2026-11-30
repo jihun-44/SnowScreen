@@ -6,6 +6,7 @@ private let dt: Float = 1 / 60
 private func quietWorld() -> SnowWorld {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 7)
     world.spawnsSnow = false
+    world.plows = false
     world.flakes = []
     return world
 }

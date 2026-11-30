@@ -5,7 +5,15 @@ import SnowCore
 /// The Christmas pictures, painted once in code (facing right), at twice their size in points.
 enum VisitorArt {
     static func make(device: MTLDevice, kind: Holiday.Visitor.Kind) throws -> MTLTexture {
-        let size = kind == .sleigh ? (w: 220, h: 80) : (w: 40, h: 54)
+        kind == .sleigh ? try make(device: device, size: (220, 80), paint: sleigh)
+            : try make(device: device, size: (40, 54), paint: snowman)
+    }
+
+    static func plow(device: MTLDevice) throws -> MTLTexture {
+        try make(device: device, size: (44, 30), paint: truck)
+    }
+
+    private static func make(device: MTLDevice, size: (w: Int, h: Int), paint: (Brush) -> Void) throws -> MTLTexture {
         let width = size.w * 2, height = size.h * 2
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width,
                                                                   height: height, mipmapped: false)
@@ -16,14 +24,14 @@ enum VisitorArt {
         else { throw Renderer.Failure.noTexture }
         context.scaleBy(x: 2, y: 2)
         context.setLineCap(.round)
-        if kind == .sleigh { sleigh(Brush(context)) } else { snowman(Brush(context)) }
+        paint(Brush(context))
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                         withBytes: context.data!, bytesPerRow: width * 4)
         return texture
     }
 
     /// y points up.
-    private struct Brush {
+    struct Brush {
         let context: CGContext
         init(_ context: CGContext) { self.context = context }
 
@@ -82,6 +90,18 @@ enum VisitorArt {
         b.line([(22, 20), (22, 12)], 2, 0xe8c15a)
         b.line([(54, 20), (54, 12)], 2, 0xe8c15a)
         b.line([(8, 10), (70, 10), (78, 16), (76, 22), (71, 20)], 3, 0xe8c15a)
+    }
+
+    private static func truck(_ b: Brush) {
+        b.line([(6, 5), (28, 5)], 10, 0x2b2f36)                   // track
+        for x in [7, 14, 21, 27] as [CGFloat] { b.oval(x, 5, 2.6, 2.6, 0x8c939d) }
+        b.shape([(3, 9), (31, 9), (31, 18), (24, 18), (3, 18)], 0xf2b134)
+        b.shape([(7, 17), (22, 17), (20, 27), (9, 27)], 0xf2b134)  // cab
+        b.shape([(10, 19), (19, 19), (18, 25), (11, 25)], 0xbfe3ff)
+        b.oval(14.5, 28, 2.2, 1.8, 0xff7a1a)                       // beacon
+        b.line([(30, 10), (36, 8)], 2.5, 0x5a616b)
+        b.shape([(36, 1), (43, 1), (40, 6), (39, 12), (41, 19), (36, 17), (34.5, 9)], 0xc9ced6)
+        b.line([(41.5, 19), (39, 12), (40, 6), (43, 1)], 1.4, 0x6c737d)
     }
 
     private static func snowman(_ b: Brush) {

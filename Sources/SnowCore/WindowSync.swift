@@ -156,6 +156,7 @@ extension SnowWindow {
     mutating func clearSnow() {
         for c in pile.h.indices { pile.h[c] = 0 }
         over = .zero
+        plow = nil
     }
 
     /// Forgets any motion, as if the window had always been at `origin`.

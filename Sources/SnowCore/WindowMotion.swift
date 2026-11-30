@@ -28,6 +28,7 @@ extension SnowWorld {
     /// Breaks the whole cap into clods that let go one after another instead of all at once.
     mutating func crumble(window i: Int, velocity: SIMD2<Float>, spread: Float, from origin: SIMD2<Float>? = nil) {
         let origin = origin ?? SIMD2(windows[i].frame.x, windows[i].frame.y)
+        windows[i].plow = nil                  // a thrown window shakes the plow off too
         let count = windows[i].pile.h.count
         var c = 0
         while c < count {
@@ -81,11 +82,15 @@ extension SnowWorld {
                 guard flakes.count < Snow.maxFlakes else { continue }
                 var grain = Flake.grain(rng: &rng)
                 let out: Float = side == 1 ? 1 : -1
-                let edge = side == 1 ? frame.x + frame.w : frame.x
+                let inward = rng.unit() * SnowWindow.corner * 0.6
+                let at = side == 1 ? Float(n) * Pile.column - 0.5 - inward : inward
                 grain.kind = .dot
                 grain.isLoose = true
-                grain.position = SIMD2(edge + out * (1 + rng.unit() * 5), frame.y - rng.unit() * 6)
-                grain.velocity = SIMD2(windows[i].velocity.x * 0.4 + out * (8 + rng.unit() * 30), rng.unit() * 30)
+                // the window moving on leaves the grain behind: inertia carries it sideways
+                grain.ride = Flake.Ride(window: windows[i].id, at: at,
+                                        speed: out * (25 + rng.unit() * 30) - windows[i].velocity.x * 0.05,
+                                        direction: out, time: 6)
+                grain.position = SIMD2(frame.x + at, frame.y + SnowWindow.drop(at: at, width: frame.w) - 1)
                 flakes.append(grain)
             }
         }
@@ -118,7 +123,7 @@ extension SnowWorld {
             let window = windows[i]
             let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
             guard !window.isUnderMenuBar, c >= 0, c < window.pile.h.count else { continue }
-            let top = window.pile.h[c]
+            let top = window.pile.h[c] - SnowWindow.drop(at: Float(c) * Pile.column, width: window.frame.w)
             guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
                   !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }
             windows[i].pile.add(mass: lump.mass, at: c, radius: lump.radius)
@@ -163,7 +168,7 @@ extension SnowWindow {
     mutating func creep(dx: Float, distance: Float) {
         guard distance > 0 else { return }
         let n = pile.h.count, part = min(0.5, distance * 0.0008)
-        slideOffset -= dx * 0.1 / Pile.column
+        slideOffset -= dx * 0.17 / Pile.column   // the cap visibly trails the window
         for d in 0..<min(24, n) {
             for side in 0..<2 {
                 let c = side == 1 ? n - 1 - d : d

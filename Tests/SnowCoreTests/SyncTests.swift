@@ -14,6 +14,7 @@ private func run(_ world: inout SnowWorld, steps: Int) {
 private func snowy(_ windows: [WindowSnapshot], topInset: Float = 0) -> SnowWorld {
     var world = SnowWorld(width: 1000, height: 800, topInset: topInset, seed: 3)
     world.spawnsSnow = false
+    world.plows = false
     world.flakes = []
     world.sync(windows)
     for i in world.windows.indices { world.windows[i].pile.fill(ratio: 1) }

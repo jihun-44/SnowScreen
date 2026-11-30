@@ -24,7 +24,7 @@ public final class Renderer {
     private let device: MTLDevice
     private let atlas: MTLTexture
     private let spritePipeline, solidPipeline, erasePipeline, picturePipeline: MTLRenderPipelineState
-    private let sleigh, snowman: MTLTexture
+    private let sleigh, snowman, truck: MTLTexture
 
     public init(device: MTLDevice, pixelFormat: MTLPixelFormat) throws {
         self.device = device
@@ -51,6 +51,7 @@ public final class Renderer {
         picturePipeline = try pipeline("picture", source: .one)
         sleigh = try VisitorArt.make(device: device, kind: .sleigh)
         snowman = try VisitorArt.make(device: device, kind: .snowman)
+        truck = try VisitorArt.plow(device: device)
     }
 
     /// `viewSize` is in points. Visitors pass in front of everything; `world` is nil while the snow rests.
@@ -79,6 +80,7 @@ public final class Renderer {
             erase(window.frame, with: encoder)
             draw(pile(of: window), with: encoder)
             draw(riding[window.id] ?? [], with: encoder)
+            if let plow = window.plow { draw(plow, on: window, with: encoder) }
         }
     }
 
@@ -91,6 +93,19 @@ public final class Renderer {
             encoder.setVertexBytes(&picture, length: MemoryLayout<Picture>.stride, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
+    }
+
+    private func draw(_ plow: SnowWindow.Plow, on window: SnowWindow, with encoder: MTLRenderCommandEncoder) {
+        let width = window.frame.w
+        let drop = SnowWindow.drop(at: plow.at, width: width)
+        let lean = atan((SnowWindow.drop(at: plow.at + 8, width: width)
+            - SnowWindow.drop(at: plow.at - 8, width: width)) / 16)
+        var picture = Picture(center: SIMD2(window.frame.x + plow.at, window.frame.y + drop - 14),
+                              size: SIMD2(44, 30), angle: lean, facing: plow.direction)
+        encoder.setRenderPipelineState(picturePipeline)
+        encoder.setFragmentTexture(truck, index: 1)
+        encoder.setVertexBytes(&picture, length: MemoryLayout<Picture>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private func sprite(for flake: Flake, time: Float) -> Sprite {
@@ -125,15 +140,19 @@ public final class Renderer {
             (-3...3).reduce(Float(0)) { $0 + h[max(0, min(n - 1, c + $1))] } / 7
         }
         guard n > 0 else { return [] }
-        let x = window.frame.x, y = window.frame.y, base = y + 1
+        let x = window.frame.x, y = window.frame.y
+        // the pile's underside follows the window's rounded corners
+        func drop(_ px: Float) -> Float { SnowWindow.drop(at: px - x, width: window.frame.w) }
+        func base(_ px: Float) -> Float { y + 1 + drop(px) }
         var top: [SIMD2<Float>] = []
-        var start = SIMD2(x, base)
+        var start = SIMD2(x, base(x))
         var tallest: Float = 0
         for c in stride(from: 0, to: n, by: 2) {
             let v = at(c), next = at(min(n - 1, c + 2))
             tallest = max(tallest, v)
-            let control = SIMD2(x + Float(c) * Pile.column, y - v)
-            let end = SIMD2(x + Float(c + 1) * Pile.column, y - (v + next) / 2)
+            let left = x + Float(c) * Pile.column, right = x + Float(c + 1) * Pile.column
+            let control = SIMD2(left, y + drop(left) - v)
+            let end = SIMD2(right, y + drop(right) - (v + next) / 2)
             for step in 0..<4 {
                 let t = Float(step) / 4, u = 1 - t
                 top.append(start * (u * u) + control * (2 * u * t) + end * (t * t))
@@ -141,19 +160,20 @@ public final class Renderer {
             start = end
         }
         top.append(start)
-        top.append(SIMD2(x + Float(n) * Pile.column, base))
+        let last = x + Float(n) * Pile.column
+        top.append(SIMD2(last, base(last)))
         guard tallest >= 0.3 else { return [] }
 
         func vertex(_ p: SIMD2<Float>) -> Solid {
             // white at the crest, shading to #cfdcf0 at the window's edge
-            let t = min(max((p.y - (y - tallest)) / tallest, 0), 1)
+            let t = min(max((p.y - (y + drop(p.x) - tallest)) / tallest, 0), 1)
             let low = SIMD4<Float>(207.0 / 255, 220.0 / 255, 240.0 / 255, 1)
             return Solid(position: p, color: SIMD4<Float>(repeating: 1) * (1 - t) + low * t)
         }
         var vertices: [Solid] = []
         vertices.reserveCapacity(top.count * 6)
         for (a, b) in zip(top, top.dropFirst()) {
-            let floorA = SIMD2(a.x, base), floorB = SIMD2(b.x, base)
+            let floorA = SIMD2(a.x, base(a.x)), floorB = SIMD2(b.x, base(b.x))
             for point in [a, b, floorB, a, floorB, floorA] { vertices.append(vertex(point)) }
         }
         return vertices

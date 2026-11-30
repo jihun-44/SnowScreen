@@ -76,7 +76,7 @@ vertex EraseOut eraseVertex(uint vertexID [[vertex_id]], constant float4 &frame 
 
 // the alpha is how much of this pixel the rounded window rectangle covers
 fragment float4 eraseFragment(EraseOut in [[stage_in]]) {
-    const float radius = 10;
+    const float radius = 16;   // SnowWindow.corner
     float2 q = abs(in.offset) - in.half_size + radius;
     float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
     return float4(0, 0, 0, clamp(0.5 - distance / max(fwidth(distance), 0.001), 0.0, 1.0));
