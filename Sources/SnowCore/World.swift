@@ -17,16 +17,6 @@ enum Snow {
 public enum SnowAmount: String, CaseIterable, Sendable {
     case light, normal, heavy
 
-    /// Share of a window's room that brings the plow. Less snow in the air fills it far more slowly,
-    /// so the plow comes sooner: after two or three quiet minutes at any amount.
-    var plowFill: Float {
-        switch self {
-        case .light: 0.25
-        case .normal: 0.5
-        case .heavy: 0.7
-        }
-    }
-
     var density: Float {
         switch self {
         case .light: 0.25
@@ -57,7 +47,6 @@ public struct SnowWindow: Sendable {
     var slideOffset: Float = 0
     var over = SIMD2<Float>.zero          // snow waiting to pour off the left (x) and right (y) edge
     public internal(set) var plow: Plow?
-    var plowRest: Float = 0               // seconds before another plow may come
 }
 
 public struct Flake: Sendable {

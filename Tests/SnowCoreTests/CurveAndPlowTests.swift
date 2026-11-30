@@ -51,15 +51,16 @@ private func run(_ world: inout SnowWorld, seconds: Float) {
     #expect(scene.windows[0].pile.mass < 0.2 * before)
 }
 
-@Test func thinSnowNeedsNoPlowAndPlowsRestBetweenJobs() {
+@Test func thePlowComesForDeepSnowOnlyAndAsOftenAsItGetsDeep() {
     var thin = world(fill: 0.4)
     run(&thin, seconds: 3)
     #expect(thin.windows[0].plow == nil)
     var full = world(fill: 1)
     run(&full, seconds: 12)
+    #expect(full.windows[0].plow == nil)       // job done, and nothing deep to clear
     full.windows[0].pile.fill(ratio: 1)
-    run(&full, seconds: 5)
-    #expect(full.windows[0].plow == nil)
+    run(&full, seconds: 0.5)
+    #expect(full.windows[0].plow != nil)       // deep again: it comes again, no timetable
 }
 
 @Test func hiddenOrNarrowTopsGetNoPlow() {
@@ -75,14 +76,17 @@ private func run(_ world: inout SnowWorld, seconds: Float) {
     #expect(narrow.windows[0].plow == nil)
 }
 
-@Test(arguments: SnowAmount.allCases)
-func thePlowShowsUpWithinAFewMinutesAtEveryAmount(amount: SnowAmount) {
+@Test(arguments: SnowAmount.allCases, [Float(300), 600])
+func atEveryAmountThePlowComesOnlyOnceTheSnowIsDeep(amount: SnowAmount, width: Float) {
     var scene = SnowWorld(width: 1280, height: 832, topInset: 29, seed: 4, amount: amount)
-    scene.sync([WindowSnapshot(id: 1, frame: Rect(x: 300, y: 400, w: 600, h: 300))])
-    var arrived: Int?
-    for second in 0..<240 where arrived == nil {
-        for _ in 0..<30 { scene.step(dt: 1 / 30) }
-        if scene.windows[0].plow != nil { arrived = second }
+    scene.sync([WindowSnapshot(id: 1, frame: Rect(x: 300, y: 400, w: width, h: 300))])
+    var fillBefore: Float = 0
+    var arrived = false
+    for _ in 0..<(20 * 60 * 30) where !arrived {
+        let pile = scene.windows[0].pile
+        fillBefore = pile.mass / pile.cap.reduce(0, +)
+        scene.step(dt: 1 / 30)
+        arrived = scene.windows[0].plow != nil
     }
-    #expect(arrived != nil && arrived! >= 45, "\(amount) \(String(describing: arrived))")
+    #expect(arrived && fillBefore >= 0.69, "\(amount) \(width): arrived \(arrived) at \(fillBefore)")
 }
