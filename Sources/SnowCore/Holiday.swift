@@ -14,7 +14,7 @@ public struct Holiday: Sendable {
     }
 
     public private(set) var visitors: [Visitor] = []
-    private var sleighIn: Float = 8, snowmanIn: Float = 25   // the first ones come soon, to be seen
+    private var sleighIn: Float = 180, snowmanIn: Float = 360   // a few minutes after the app starts
     private var rng: SplitMix64
 
     public init(seed: UInt64) { rng = SplitMix64(seed: seed) }
@@ -24,11 +24,11 @@ public struct Holiday: Sendable {
         sleighIn -= dt
         snowmanIn -= dt
         if sleighIn <= 0 {
-            sleighIn = 240 + rng.unit() * 120
+            sleighIn = 1200 + rng.unit() * 600     // every 20–30 minutes
             arrive(.sleigh, width: width, base: height * (0.1 + rng.unit() * 0.2))
         }
         if snowmanIn <= 0 {
-            snowmanIn = 120 + rng.unit() * 90
+            snowmanIn = 900 + rng.unit() * 600     // every 15–25 minutes
             arrive(.snowman, width: width, base: ground)
         }
         for i in visitors.indices {

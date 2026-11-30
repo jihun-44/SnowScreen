@@ -81,7 +81,7 @@ private func flake(z: Float, in world: inout SnowWorld) {
     var scene = world([back])
     scene.windows[0].pile.fill(ratio: 0)
     var holiday = Holiday(seed: 3)
-    for _ in 0..<(30 * 30) { holiday.step(dt: 1 / 30, width: 400, height: 400, ground: 277) }
+    for _ in 0..<(30 * 365) { holiday.step(dt: 1 / 30, width: 400, height: 400, ground: 277) }
     var snowman = try #require(holiday.visitors.first { $0.kind == .snowman })
     snowman.position = SIMD2(200, 250)
     snowman.tilt = 0
