@@ -21,6 +21,15 @@ public final class Renderer {
         var color: SIMD4<Float>
     }
 
+    /// Memory the drawing is written into. One goes round again once the frame that used it is drawn.
+    struct Arena {
+        var buffer: MTLBuffer
+        var frame: MTLCommandBuffer
+        var used = 0
+    }
+
+    private(set) var arenas: [Arena] = []
+    private var current = 0
     private let device: MTLDevice
     private let atlas: MTLTexture
     private let spritePipeline, solidPipeline, erasePipeline, picturePipeline: MTLRenderPipelineState
@@ -57,7 +66,8 @@ public final class Renderer {
     /// `viewSize` is in points. Visitors pass in front of everything; `world` is nil while the snow rests.
     public func draw(_ world: SnowWorld?, visitors: [Holiday.Visitor] = [], pass: MTLRenderPassDescriptor,
                      commandBuffer: MTLCommandBuffer, viewSize: SIMD2<Float>) {
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard takeArena(for: commandBuffer),
+              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
         var view = viewSize
         encoder.setVertexBytes(&view, length: MemoryLayout.size(ofValue: view), index: 1)
@@ -180,16 +190,16 @@ public final class Renderer {
     }
 
     private func draw(_ sprites: [Sprite], with encoder: MTLRenderCommandEncoder) {
-        guard !sprites.isEmpty, let buffer = makeBuffer(sprites) else { return }
+        guard !sprites.isEmpty, let (buffer, offset) = write(sprites) else { return }
         encoder.setRenderPipelineState(spritePipeline)
-        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        encoder.setVertexBuffer(buffer, offset: offset, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: sprites.count)
     }
 
     private func draw(_ vertices: [Solid], with encoder: MTLRenderCommandEncoder) {
-        guard !vertices.isEmpty, let buffer = makeBuffer(vertices) else { return }
+        guard !vertices.isEmpty, let (buffer, offset) = write(vertices) else { return }
         encoder.setRenderPipelineState(solidPipeline)
-        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        encoder.setVertexBuffer(buffer, offset: offset, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
     }
 
@@ -200,7 +210,36 @@ public final class Renderer {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func makeBuffer<T>(_ values: [T]) -> MTLBuffer? {
-        values.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }
+    private func makeBuffer(_ length: Int) -> MTLBuffer? {
+        device.makeBuffer(length: length, options: .storageModeShared)
+    }
+
+    /// Picks memory the graphics chip has finished with, or makes one more.
+    private func takeArena(for frame: MTLCommandBuffer) -> Bool {
+        if let free = arenas.firstIndex(where: { $0.frame.status == .completed || $0.frame.status == .error }) {
+            current = free
+            (arenas[free].frame, arenas[free].used) = (frame, 0)
+        } else {
+            guard let buffer = makeBuffer(1 << 18) else { return false }
+            current = arenas.count
+            arenas.append(Arena(buffer: buffer, frame: frame))
+        }
+        return true
+    }
+
+    /// Copies `values` into this frame's memory and says where.
+    private func write<T>(_ values: [T]) -> (MTLBuffer, Int)? {
+        let length = values.count * MemoryLayout<T>.stride
+        var start = (arenas[current].used + 255) & ~255     // offsets Metal accepts on every Mac
+        if start + length > arenas[current].buffer.length {
+            // what was already drawn keeps hold of the old buffer until the frame is done
+            guard let bigger = makeBuffer(max(arenas[current].buffer.length * 2, length)) else { return nil }
+            arenas[current].buffer = bigger
+            start = 0
+        }
+        let buffer = arenas[current].buffer
+        values.withUnsafeBytes { buffer.contents().advanced(by: start).copyMemory(from: $0.baseAddress!, byteCount: length) }
+        arenas[current].used = start + length
+        return (buffer, start)
     }
 }

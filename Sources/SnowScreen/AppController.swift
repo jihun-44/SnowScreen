@@ -222,8 +222,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         let elapsed = lastTime.map { link.timestamp - $0 } ?? 1 / 60
         lastTime = link.timestamp
 
-        if polling.shouldRead(at: link.timestamp, mouseDown: NSEvent.pressedMouseButtons != 0) {
-            let windows = WindowList.current(excludingPID: getpid())
+        if let windows = polling.read(at: link.timestamp, mouseDown: NSEvent.pressedMouseButtons != 0,
+                                      all: { WindowList.current(excludingPID: getpid()) },
+                                      only: WindowList.frames(of:)) {
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
             // nothing to show: a full-screen window, or windows covering everything snow could be seen on
             isFullScreen = WindowList.hasFullScreen(windows, screen: bounds, topInset: world.topInset)
