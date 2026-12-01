@@ -4,6 +4,7 @@ enum Snow {
     static let depth: Float = 12          // tallest a window's snow gets, pt
     static let gravity: Float = 700
     static let maxFlakes = 7000
+    static let slideReach: Float = 60     // grains landing this close to an edge slide off it, pt
     static let grainMass: Float = 1.3
     // pt/s²: starts sliding / whole cap goes / dropped from under it
     static let slip: Float = 4500

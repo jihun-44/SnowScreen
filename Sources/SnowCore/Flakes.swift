@@ -111,6 +111,9 @@ extension SnowWorld {
         let full = window.pile.h[c] / window.pile.cap[c]
         let steep = abs(window.pile.slope(at: c)) > 0.35 && full > 0.3
         if rng.unit() < (steep ? 0.8 : (full - 0.45) / 0.35) {
+            // far from an edge it would only creep, white on white, so it is not followed: thousands
+            // of those cost real CPU
+            if !steep, min(at, window.frame.w - at) >= Snow.slideReach { return false }
             let direction: Float = at < window.frame.w / 2 ? -1 : 1
             f.ride = Flake.Ride(window: window.id, at: at, speed: direction * 25, direction: direction, time: 6)
             f.isLoose = true
