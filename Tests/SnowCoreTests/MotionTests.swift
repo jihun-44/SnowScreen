@@ -41,9 +41,61 @@ private func lostAfterDrag(speed: Float, seconds: Float) -> Float {
     #expect((0.01...0.12).contains(lost), "lost \(lost)")
 }
 
-@Test func fastDragShedsMore() {
-    let lost = lostAfterDrag(speed: 900, seconds: 0.35)
-    #expect((0.25...0.50).contains(lost), "lost \(lost)")
+// Faster than about 240 pt/s the screen shows the snow visibly off its window, so it lets go.
+@Test func aDragThatLeavesTheSnowBehindDropsIt() {
+    for speed: Float in [400, -400, 900] {
+        let lost = lostAfterDrag(speed: speed, seconds: 0.35)
+        #expect(lost >= 0.9, "lost \(lost) at \(speed)")
+    }
+}
+
+@Test func liftingAWindowQuicklyDropsItsSnow() {
+    var world = quietWorld()
+    var window = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 600, w: 213, h: 100))
+    world.sync([window])
+    world.windows[0].pile.fill(ratio: 1)
+    run(&world, steps: 120)
+    let before = world.windows[0].pile.mass
+    for _ in 0..<30 {
+        window.frame.y -= 400 * dt
+        world.sync([window])
+        world.step(dt: dt)
+    }
+    run(&world, steps: 60)
+    #expect(world.windows[0].pile.mass < 0.1 * before)
+}
+
+@Test func anUnevenStepDoesNotShakeSlowSnowOff() {
+    var world = quietWorld()
+    var window = WindowSnapshot(id: 1, frame: Rect(x: 10, y: 400, w: 213, h: 200))
+    world.sync([window])
+    world.windows[0].pile.fill(ratio: 1)
+    run(&world, steps: 120)
+    let before = world.windows[0].pile.mass
+    // 150 pt/s, seen as a double step every other frame
+    for frame in 0..<60 {
+        if frame % 2 == 0 { window.frame.x += 300 * dt }
+        world.sync([window])
+        world.step(dt: dt)
+    }
+    run(&world, steps: 60)
+    #expect(world.windows[0].pile.mass > 0.7 * before)
+}
+
+@Test func grainsRidingAWindowLetGoWithTheRest() {
+    var world = quietWorld()
+    var window = WindowSnapshot(id: 1, frame: Rect(x: 100, y: 400, w: 400, h: 200))
+    world.sync([window])
+    var grain = Flake.grain(rng: &world.rng)
+    grain.ride = Flake.Ride(window: 1, at: 200, speed: 0, direction: 1, time: 6)
+    grain.position = SIMD2(300, 399)
+    world.flakes = [grain]
+    for _ in 0..<6 {
+        window.frame.x += 400 * dt
+        world.sync([window])
+        world.step(dt: dt)
+    }
+    #expect(world.flakes.allSatisfy { $0.ride == nil })
 }
 
 @Test func flingDropsAlmostAll() {

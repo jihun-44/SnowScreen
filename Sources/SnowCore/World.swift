@@ -12,6 +12,8 @@ enum Snow {
     static let lift: Float = 12000
     static let friction: Float = 800
     static let maxSlide: Float = 200
+    // pt/s: the screen shows the snow about 25 ms late, so faster than this it sits visibly off its window
+    static let letGo: Float = 240
 }
 
 /// How much snow is in the air, in flakes per point of screen width.
@@ -44,6 +46,7 @@ public struct SnowWindow: Sendable {
     var previous: SIMD2<Float>
     var catchesNothing = false            // under the menu bar, or a Stage Manager thumbnail
     var velocity = SIMD2<Float>.zero
+    var lastStep = SIMD2<Float>.zero      // how far it moved in the step before
     var slideSpeed: Float = 0
     var slideOffset: Float = 0
     var over = SIMD2<Float>.zero          // snow waiting to pour off the left (x) and right (y) edge
@@ -85,6 +88,7 @@ public struct Lump: Sendable {
     public var position, velocity: SIMD2<Float>
     public var mass, radius, wait, age: Float
     public var bits: [SIMD3<Float>]       // x, y offset in radii; dot size
+    var shakenFrom: UInt32?               // the window it left, which it does not land on again
 }
 
 public struct SnowWorld: Sendable {

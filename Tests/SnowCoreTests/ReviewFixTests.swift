@@ -40,7 +40,7 @@ private func lostMovingByItself(speed: Float) -> Float {
 @Test func aWindowMovingByItselfShedsLikeADrag() {
     let gentle = lostMovingByItself(speed: 200), brisk = lostMovingByItself(speed: 400)
     #expect(gentle > 0.01 && gentle < 0.15, "lost \(gentle)")
-    #expect(brisk < 0.30, "lost \(brisk)")
+    #expect(brisk >= 0.9, "lost \(brisk)")
 }
 
 @Test func aBigJumpIsStillAThrowAfterAGap() {

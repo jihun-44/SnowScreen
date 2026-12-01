@@ -205,6 +205,7 @@ extension SnowWindow {
     mutating func rest(at origin: SIMD2<Float>) {
         previous = origin
         velocity = .zero
+        lastStep = .zero
         slideSpeed = 0
         slideOffset = 0
     }

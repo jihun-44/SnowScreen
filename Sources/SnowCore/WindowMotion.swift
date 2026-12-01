@@ -8,11 +8,19 @@ extension SnowWorld {
         let change = velocity - window.velocity
         let acceleration = hypot(change.x, change.y) / dt
 
-        if abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
+        // two steps averaged: one may find the window where it was and the next twice as far on
+        let step = (moved + window.lastStep) / (2 * dt)
+        window.lastStep = moved
+        let leftBehind = hypot(step.x, step.y) > Snow.letGo
+        if leftBehind || abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
             // from where the window was: the snow is left behind, even when the window teleports
-            crumble(window: i, velocity: window.velocity, spread: 0.12, from: window.previous)
+            crumble(window: i, velocity: SIMD2(window.velocity.x, max(0, window.velocity.y)), spread: 0.12,
+                    from: window.previous)
             window.pile = windows[i].pile
+            window.plow = nil
             window.slideSpeed = 0
+            window.over = .zero
+            for k in flakes.indices where flakes[k].ride?.window == window.id { flakes[k].ride = nil }
         } else if acceleration > Snow.slip {
             // inertia: only the part of the jolt that friction can't hold
             let push = change.x * (1 - Snow.slip / acceleration)
@@ -42,20 +50,21 @@ extension SnowWorld {
                 let position = SIMD2(origin.x + (Float(c) + Float(n) / 2) * Pile.column,
                                      origin.y - mass / Float(n) / 2)
                 let drift = SIMD2(velocity.x + (rng.unit() - 0.5) * 24, velocity.y)
-                addLump(at: position, mass: mass, velocity: drift, wait: rng.unit() * spread)
+                addLump(at: position, mass: mass, velocity: drift, wait: rng.unit() * spread, from: windows[i].id)
             }
             c += n
         }
     }
 
-    private mutating func addLump(at position: SIMD2<Float>, mass: Float, velocity: SIMD2<Float>, wait: Float) {
+    private mutating func addLump(at position: SIMD2<Float>, mass: Float, velocity: SIMD2<Float>, wait: Float,
+                                  from window: UInt32) {
         let radius = (mass * Pile.column / .pi).squareRoot()
         let bits = (0..<min(36, 6 + Int(mass / 3))).map { _ -> SIMD3<Float> in
             let a = rng.unit() * 7, d = rng.unit().squareRoot() * 1.1
             return SIMD3(cos(a) * d, sin(a) * d * 0.75, 1.5 + rng.unit() * 2.5)
         }
         lumps.append(Lump(position: position, velocity: velocity, mass: mass, radius: radius,
-                          wait: wait, age: 0, bits: bits))
+                          wait: wait, age: 0, bits: bits, shakenFrom: window))
     }
 
     /// There is no wall at the window's edge: snow piled steeper than it can hold there flows over.
@@ -122,7 +131,8 @@ extension SnowWorld {
         for i in windows.indices.reversed() {
             let window = windows[i]
             let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
-            guard !window.catchesNothing, c >= 0, c < window.pile.h.count else { continue }
+            guard !window.catchesNothing, window.id != lump.shakenFrom, c >= 0, c < window.pile.h.count
+            else { continue }
             let top = window.pile.h[c] - SnowWindow.drop(at: Float(c) * Pile.column, width: window.frame.w)
             guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
                   !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }
