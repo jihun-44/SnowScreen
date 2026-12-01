@@ -72,7 +72,7 @@ extension SnowWorld {
 
     private func needsPlow(window i: Int) -> Bool {
         let window = windows[i], frame = window.frame
-        guard plows, plowOnly == nil || plowOnly == window.id, pilesSnow, gust <= 0, !window.isUnderMenuBar,
+        guard plows, plowOnly == nil || plowOnly == window.id, pilesSnow, gust <= 0, !window.catchesNothing,
               frame.w >= 160,
               !windows.contains(where: { $0.plow != nil }),          // one at a time
               window.pile.mass > 0.7 * window.pile.cap.reduce(0, +)

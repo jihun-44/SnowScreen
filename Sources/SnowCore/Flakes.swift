@@ -64,7 +64,7 @@ extension SnowWorld {
     /// Moves one flake; false once it has settled or left the screen.
     private mutating func advance(_ f: inout Flake, dt: Float) -> Bool {
         if let ride = f.ride {
-            if gust <= 0, let i = windows.firstIndex(where: { $0.id == ride.window && !$0.isUnderMenuBar }) {
+            if gust <= 0, let i = windows.firstIndex(where: { $0.id == ride.window && !$0.catchesNothing }) {
                 return self.ride(&f, ride, on: i, dt: dt)
             }
             f.ride = nil
@@ -103,7 +103,7 @@ extension SnowWorld {
         let window = windows[i]
         let at = f.position.x - window.frame.x
         let c = Int(floor(at / Pile.column))
-        guard !window.isUnderMenuBar, c >= 0, c < window.pile.h.count else { return nil }
+        guard !window.catchesNothing, c >= 0, c < window.pile.h.count else { return nil }
         let top = window.pile.h[c] - SnowWindow.drop(at: at, width: window.frame.w)
         guard oldY <= window.previous.y - top, f.position.y >= window.frame.y - top,
               !isCovered(SIMD2(f.position.x, window.frame.y - 1), above: i) else { return nil }

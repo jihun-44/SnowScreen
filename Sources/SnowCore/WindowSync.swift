@@ -6,7 +6,14 @@ public enum WindowList {
     /// `raw` is front to back, as CoreGraphics lists it; the result is back to front.
     /// Only number, layer, alpha, owner and bounds are read: never titles.
     public static func parse(_ raw: [[String: Any]], excludingPID: Int32) -> [WindowSnapshot] {
-        raw.reversed().compactMap { entry in
+        // Stage Manager draws its side windows tilted, so their listed rectangle is mostly thin air.
+        // It lays a window of its own exactly over each of them, which gives them away.
+        let thumbnails = raw.compactMap { entry -> CGRect? in
+            guard entry[kCGWindowOwnerName as String] as? String == "WindowManager",
+                  let dictionary = entry[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: dictionary)
+        }
+        return raw.reversed().compactMap { entry in
             guard let id = entry[kCGWindowNumber as String] as? Int,
                   entry[kCGWindowLayer as String] as? Int == 0,
                   let alpha = entry[kCGWindowAlpha as String] as? Double, alpha > 0.05,
@@ -17,7 +24,7 @@ public enum WindowList {
             else { return nil }
             let frame = Rect(x: Float(bounds.minX), y: Float(bounds.minY),
                              w: Float(bounds.width), h: Float(bounds.height))
-            return WindowSnapshot(id: UInt32(id), frame: frame)
+            return WindowSnapshot(id: UInt32(id), frame: frame, holdsSnow: !thumbnails.contains(bounds))
         }
     }
 
@@ -43,7 +50,7 @@ public enum WindowList {
                 if !hidden(point, from: 0) { return false }
             }
         }
-        for (i, window) in windows.enumerated() where window.frame.y > topInset + 1 {
+        for (i, window) in windows.enumerated() where window.holdsSnow && window.frame.y > topInset + 1 {
             let left = max(window.frame.x, usable.x), right = min(window.frame.x + window.frame.w, usable.x + usable.w)
             for x in stride(from: left + 1, to: right, by: 20) where !hidden(SIMD2(x, window.frame.y - 1), from: i + 1) {
                 return false
@@ -99,7 +106,7 @@ extension SnowWorld {
 
         var moved = false
         var next: [SnowWindow] = []
-        var newlyUnderMenuBar: [Int] = []
+        var newlyBare: [Int] = []
         for snapshot in snapshots {
             let frame = snapshot.frame, origin = SIMD2(frame.x, frame.y)
             var window: SnowWindow
@@ -132,13 +139,13 @@ extension SnowWorld {
                 window.rest(at: origin)
             }
             window.frame = frame
-            let underMenuBar = frame.y <= topInset + 1
-            if underMenuBar, !window.isUnderMenuBar { newlyUnderMenuBar.append(next.count) }
-            window.isUnderMenuBar = underMenuBar
+            let catchesNothing = frame.y <= topInset + 1 || !snapshot.holdsSnow
+            if catchesNothing, !window.catchesNothing { newlyBare.append(next.count) }
+            window.catchesNothing = catchesNothing
             next.append(window)
         }
         windows = next
-        for i in newlyUnderMenuBar { crumble(window: i, velocity: .zero, spread: 0.35) }
+        for i in newlyBare { crumble(window: i, velocity: .zero, spread: 0.35) }
         isSettling = false
         return moved
     }

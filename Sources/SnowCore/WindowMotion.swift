@@ -122,7 +122,7 @@ extension SnowWorld {
         for i in windows.indices.reversed() {
             let window = windows[i]
             let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
-            guard !window.isUnderMenuBar, c >= 0, c < window.pile.h.count else { continue }
+            guard !window.catchesNothing, c >= 0, c < window.pile.h.count else { continue }
             let top = window.pile.h[c] - SnowWindow.drop(at: Float(c) * Pile.column, width: window.frame.w)
             guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
                   !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }

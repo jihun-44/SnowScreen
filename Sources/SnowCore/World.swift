@@ -29,10 +29,10 @@ public enum SnowAmount: String, CaseIterable, Sendable {
 public struct WindowSnapshot: Equatable, Sendable {
     public var id: UInt32
     public var frame: Rect
+    public var holdsSnow: Bool           // false: hides snow behind it but catches none
 
-    public init(id: UInt32, frame: Rect) {
-        self.id = id
-        self.frame = frame
+    public init(id: UInt32, frame: Rect, holdsSnow: Bool = true) {
+        (self.id, self.frame, self.holdsSnow) = (id, frame, holdsSnow)
     }
 }
 
@@ -41,7 +41,7 @@ public struct SnowWindow: Sendable {
     public internal(set) var frame: Rect
     public internal(set) var pile: Pile
     var previous: SIMD2<Float>
-    var isUnderMenuBar = false            // no room above it, so it catches nothing
+    var catchesNothing = false            // under the menu bar, or a Stage Manager thumbnail
     var velocity = SIMD2<Float>.zero
     var slideSpeed: Float = 0
     var slideOffset: Float = 0
