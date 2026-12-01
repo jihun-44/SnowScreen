@@ -9,6 +9,7 @@ echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "version must lo
 echo "$version" > VERSION
 ./scripts/test.sh
 ./scripts/make-app.sh
+if grep -rq "$HOME" build/SnowScreen.app; then echo "the app still contains paths from this Mac"; exit 1; fi
 out="dist/$version"
 rm -rf "$out"
 mkdir -p "$out"

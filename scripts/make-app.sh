@@ -14,6 +14,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
 cp "$products/SnowScreen" "$app/Contents/MacOS/SnowScreen"
 ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+# the debug map names object files by their full path, home folder included
+strip -S "$app/Contents/MacOS/SnowScreen"
 install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS/SnowScreen"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
