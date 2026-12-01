@@ -150,3 +150,18 @@ private func flake(z: Float, in world: inout SnowWorld) {
     #expect(result[0] > 0)
     #expect(result[1] > 200)
 }
+
+// a hard edge turns a gently sloping surface into a row of little squares
+@Test func thePilesTopEdgeFadesInsteadOfSteppingByWholePixels() throws {
+    func edgeAlpha(height: Float) throws -> (edge: UInt8, body: UInt8, above: UInt8) {
+        var scene = world([back])
+        scene.windows[0].pile.h = scene.windows[0].pile.h.map { _ in height }
+        // the surface lies at 200 - height; row 194 straddles it for the heights asked here
+        let a = try alpha(scene, at: [(200, 194), (200, 197), (200, 192)])
+        return (a[0], a[1], a[2])
+    }
+    let low = try edgeAlpha(height: 5.3), high = try edgeAlpha(height: 5.7)
+    #expect(low.edge > 30 && low.edge < high.edge && high.edge < 230, "\(low.edge) \(high.edge)")
+    #expect(low.body == 255 && high.body == 255)
+    #expect(low.above == 0 && high.above == 0)
+}

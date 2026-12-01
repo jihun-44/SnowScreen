@@ -18,6 +18,7 @@ public final class Renderer {
 
     private struct Solid {
         var position: SIMD2<Float>
+        var edge: Float          // points below the soft top edge; 1 and more is solid
         var color: SIMD4<Float>
     }
 
@@ -174,17 +175,21 @@ public final class Renderer {
         top.append(SIMD2(last, base(last)))
         guard tallest >= 0.3 else { return [] }
 
-        func vertex(_ p: SIMD2<Float>) -> Solid {
+        func vertex(_ p: SIMD2<Float>, edge: Float) -> Solid {
             // white at the crest, shading to #cfdcf0 at the window's edge
             let t = min(max((p.y - (y + drop(p.x) - tallest)) / tallest, 0), 1)
             let low = SIMD4<Float>(207.0 / 255, 220.0 / 255, 240.0 / 255, 1)
-            return Solid(position: p, color: SIMD4<Float>(repeating: 1) * (1 - t) + low * t)
+            return Solid(position: p, edge: edge, color: SIMD4<Float>(repeating: 1) * (1 - t) + low * t)
         }
         var vertices: [Solid] = []
         vertices.reserveCapacity(top.count * 6)
         for (a, b) in zip(top, top.dropFirst()) {
+            // half a point higher than the surface, so that the fade is centred on it
+            let lift = SIMD2<Float>(0, 0.5)
             let floorA = SIMD2(a.x, base(a.x)), floorB = SIMD2(b.x, base(b.x))
-            for point in [a, b, floorB, a, floorB, floorA] { vertices.append(vertex(point)) }
+            let topA = vertex(a - lift, edge: 0), topB = vertex(b - lift, edge: 0)
+            let lowA = vertex(floorA, edge: floorA.y - a.y + 0.5), lowB = vertex(floorB, edge: floorB.y - b.y + 0.5)
+            vertices += [topA, topB, lowB, topA, lowB, lowA]
         }
         return vertices
     }

@@ -30,18 +30,20 @@ fragment float4 spriteFragment(SpriteOut in [[stage_in]], texture2d_array<float>
     return atlas.sample(smooth, in.uv, in.slice) * in.alpha;
 }
 
-struct Solid { float2 position; float4 color; };
-struct SolidOut { float4 position [[position]]; float4 color; };
+struct Solid { float2 position; float edge; float4 color; };
+struct SolidOut { float4 position [[position]]; float4 color; float edge; };
 
 vertex SolidOut solidVertex(uint vertexID [[vertex_id]], const device Solid *vertices [[buffer(0)]],
                             constant float2 &view [[buffer(1)]]) {
     SolidOut out;
     out.position = place(vertices[vertexID].position, view);
     out.color = vertices[vertexID].color;
+    out.edge = vertices[vertexID].edge;
     return out;
 }
 
-fragment float4 solidFragment(SolidOut in [[stage_in]]) { return in.color; }
+// `edge` is the depth below the surface in points: the topmost point of it fades in, so no stair steps
+fragment float4 solidFragment(SolidOut in [[stage_in]]) { return in.color * saturate(in.edge); }
 
 struct Picture { float2 center; float2 size; float angle; float facing; };
 struct PictureOut { float4 position [[position]]; float2 uv; };
