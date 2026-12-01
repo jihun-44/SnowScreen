@@ -2,10 +2,11 @@ import AppKit
 import ServiceManagement
 import SnowCore
 import SnowRender
+import Sparkle
 
 /// Owns the overlay window and the menu bar item, and drives the snow once per frame.
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     private var device: MTLDevice!
     private var queue: MTLCommandQueue!
     private var renderer: Renderer!
@@ -28,6 +29,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
     private let lowPowerItem = NSMenuItem(title: "저전력 모드라 쉬는 중", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "맥 켤 때 자동 실행", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    // a bare binary (swift run) has no feed address, so there is nothing to check
+    private lazy var updater = SPUStandardUpdaterController(
+        startingUpdater: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
+        updaterDelegate: nil, userDriverDelegate: self)
     private var showsHoliday = UserDefaults.standard.object(forKey: "holiday") as? Bool ?? true
     private let holidayItem = NSMenuItem(title: "크리스마스 장식", action: #selector(toggleHoliday), keyEquivalent: "")
     private var holiday = Holiday(seed: UInt64.random(in: .min ... .max))
@@ -91,6 +96,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.target = self
         menu.addItem(loginItem)
         menu.delegate = self
+        let updateItem = NSMenuItem(title: "업데이트 확인…",
+                                    action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+        updateItem.target = updater
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -354,6 +363,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate()
             NSAlert(error: error).runModal()
         }
+    }
+
+    // MARK: updates
+
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    /// With no Dock icon the update window would open behind other apps.
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
+                                                   state: SPUUserUpdateState) {
+        NSApp.activate()
     }
 
     // MARK: system events
