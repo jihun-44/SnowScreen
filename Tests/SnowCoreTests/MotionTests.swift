@@ -41,28 +41,70 @@ private func lostAfterDrag(speed: Float, seconds: Float) -> Float {
     #expect((0.01...0.12).contains(lost), "lost \(lost)")
 }
 
-// Faster than about 240 pt/s the screen shows the snow visibly off its window, so it lets go.
-@Test func aDragThatLeavesTheSnowBehindDropsIt() {
-    for speed: Float in [400, -400, 900] {
+@Test func anOrdinaryDragKeepsMostOfItsSnow() {
+    for speed: Float in [300, 600, -600] {
         let lost = lostAfterDrag(speed: speed, seconds: 0.35)
+        #expect((0.03...0.40).contains(lost), "lost \(lost) at \(speed)")
+    }
+}
+
+@Test func fastDragShedsMore() {
+    let lost = lostAfterDrag(speed: 900, seconds: 0.35)
+    #expect((0.25...0.50).contains(lost), "lost \(lost)")
+}
+
+@Test func aYankDropsItAll() {
+    for speed: Float in [1500, -1500] {
+        let lost = lostAfterDrag(speed: speed, seconds: 0.2)
         #expect(lost >= 0.9, "lost \(lost) at \(speed)")
     }
 }
 
-@Test func liftingAWindowQuicklyDropsItsSnow() {
+/// Moves a full window straight up or down; returns the share of its snow that left.
+private func lostAfterLift(speed: Float) -> Float {
     var world = quietWorld()
     var window = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 600, w: 213, h: 100))
     world.sync([window])
     world.windows[0].pile.fill(ratio: 1)
     run(&world, steps: 120)
     let before = world.windows[0].pile.mass
-    for _ in 0..<30 {
-        window.frame.y -= 400 * dt
+    for _ in 0..<24 {
+        window.frame.y -= speed * dt
         world.sync([window])
         world.step(dt: dt)
     }
     run(&world, steps: 60)
-    #expect(world.windows[0].pile.mass < 0.1 * before)
+    return 1 - world.windows[0].pile.mass / before
+}
+
+// Going up, snow that lags shows inside the window, so it lets go sooner than sideways.
+@Test func liftingAWindowQuicklyDropsItsSnow() {
+    #expect(lostAfterLift(speed: 800) >= 0.9)
+    #expect(lostAfterLift(speed: 400) < 0.4)
+}
+
+@Test func theSideLeftBehindShedsTheMost() {
+    for speed: Float in [400, -400] {
+        var world = quietWorld()
+        var window = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 400, w: 300, h: 200))
+        world.sync([window])
+        world.windows[0].pile.fill(ratio: 1)
+        run(&world, steps: 120)
+        var behind = Set<Int>(), ahead = Set<Int>()
+        for _ in 0..<30 {
+            window.frame.x += speed * dt
+            world.sync([window])
+            world.step(dt: dt)
+            // grains are told apart by their own random phase, which stays with them
+            for grain in world.flakes where grain.ride != nil {
+                let trailing = grain.ride!.direction == (speed > 0 ? -1 : 1)
+                if trailing { behind.insert(Int(grain.phase * 100_000)) }
+                else { ahead.insert(Int(grain.phase * 100_000)) }
+            }
+        }
+        #expect(behind.count >= 10 && behind.count >= ahead.count * 3,
+                "\(behind.count) behind, \(ahead.count) ahead at \(speed)")
+    }
 }
 
 @Test func anUnevenStepDoesNotShakeSlowSnowOff() {
@@ -91,7 +133,7 @@ private func lostAfterDrag(speed: Float, seconds: Float) -> Float {
     grain.position = SIMD2(300, 399)
     world.flakes = [grain]
     for _ in 0..<6 {
-        window.frame.x += 400 * dt
+        window.frame.x += 1500 * dt
         world.sync([window])
         world.step(dt: dt)
     }

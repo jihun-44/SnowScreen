@@ -104,7 +104,7 @@ extension SnowWorld {
         let at = f.position.x - window.frame.x
         let c = Int(floor(at / Pile.column))
         guard !window.catchesNothing, c >= 0, c < window.pile.h.count else { return nil }
-        let top = window.pile.h[c] - SnowWindow.drop(at: at, width: window.frame.w)
+        let top = window.pile.h[c] - window.drop(at: at)
         guard oldY <= window.previous.y - top, f.position.y >= window.frame.y - top,
               !isCovered(SIMD2(f.position.x, window.frame.y - 1), above: i) else { return nil }
         // the fuller or steeper the spot, the more likely the grain slides on instead of staying
@@ -133,18 +133,18 @@ extension SnowWorld {
         let slope = window.pile.slope(at: Int(floor(ride.at / Pile.column)))
         // steeper and steeper as the corner curves away
         let fromEdge = max(0, min(ride.at, window.frame.w - ride.at))
-        let curve = ride.direction * 400 * max(0, 1 - fromEdge / SnowWindow.corner)
+        let curve = window.corner > 0 ? ride.direction * 400 * max(0, 1 - fromEdge / window.corner) : 0
         ride.speed = (ride.speed + (ride.direction * 70 - slope * 450 + curve) * dt) * exp(-1.4 * dt)
         ride.at += ride.speed * dt
         if ride.at < 0 || ride.at >= Float(n) * Pile.column {   // over the edge: fall from here
             f.position = SIMD2(ride.at < 0 ? window.frame.x - 2 : window.frame.x + window.frame.w + 2,
-                               window.frame.y + SnowWindow.corner)
+                               window.frame.y + window.drop(at: 0))
             f.velocity = SIMD2(ride.speed * 0.4, 40)
             f.ride = nil
             return true
         }
         let c = Int(ride.at / Pile.column)
-        let drop = SnowWindow.drop(at: ride.at, width: window.frame.w)
+        let drop = window.drop(at: ride.at)
         f.position = SIMD2(window.frame.x + ride.at, window.frame.y + drop - window.pile.h[c] - 1)
         ride.time -= dt
         f.ride = ride

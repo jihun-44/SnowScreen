@@ -1,5 +1,9 @@
 import CoreGraphics
 import Foundation
+#if os(macOS)
+import AppKit
+import os
+#endif
 
 public enum WindowList {
 #if os(macOS)   // iPadOS has no list of other apps' windows
@@ -7,7 +11,8 @@ public enum WindowList {
     /// Only number, layer, alpha, owner and bounds are read: never titles.
     /// The entries stay as the system made them: turning every one into a Swift dictionary costs more
     /// than the few values looked up here.
-    public static func parse(_ raw: [NSDictionary], excludingPID: Int32) -> [WindowSnapshot] {
+    public static func parse(_ raw: [NSDictionary], excludingPID: Int32,
+                             squarePIDs: Set<Int32> = []) -> [WindowSnapshot] {
         // Stage Manager draws its side windows tilted, so their listed rectangle is mostly thin air.
         // It lays a window of its own exactly over each of them, which gives them away.
         let thumbnails = raw.compactMap { entry -> CGRect? in
@@ -23,7 +28,8 @@ public enum WindowList {
                   let pid = entry[kCGWindowOwnerPID] as? Int, pid != Int(excludingPID),
                   let bounds = bounds(of: entry), bounds.width >= 80, bounds.height >= 40
             else { return nil }
-            return WindowSnapshot(id: UInt32(id), frame: Rect(bounds), holdsSnow: !thumbnails.contains(bounds))
+            return WindowSnapshot(id: UInt32(id), frame: Rect(bounds), holdsSnow: !thumbnails.contains(bounds),
+                                  corner: squarePIDs.contains(Int32(pid)) ? 0 : SnowWindow.corner)
         }
     }
 
@@ -34,7 +40,22 @@ public enum WindowList {
     public static func current(excludingPID: Int32) -> [WindowSnapshot] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as NSArray? as? [NSDictionary] ?? []
-        return parse(raw, excludingPID: excludingPID)
+        return parse(raw, excludingPID: excludingPID, squarePIDs: squarePIDs())
+    }
+
+    private static let squares = OSAllocatedUnfairLock(initialState: (at: -Double.infinity, pids: Set<Int32>()))
+
+    /// The system does not tell how round a window is, so the square ones are known by their app.
+    private static func squarePIDs() -> Set<Int32> {
+        let now = ProcessInfo.processInfo.systemUptime
+        return squares.withLock { known in
+            // asking costs about as much as listing the windows, so only every other second
+            if now - known.at >= 2 {
+                let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Stickies")
+                known = (now, Set(apps.map(\.processIdentifier)))
+            }
+            return known.pids
+        }
     }
 
     /// Where these windows are now, far cheaper than listing everything. One that is gone is left out.
@@ -167,6 +188,7 @@ extension SnowWorld {
             let catchesNothing = frame.y <= topInset + 1 || !snapshot.holdsSnow
             if catchesNothing, !window.catchesNothing { newlyBare.append(next.count) }
             window.catchesNothing = catchesNothing
+            window.corner = snapshot.corner
             next.append(window)
         }
         windows = next

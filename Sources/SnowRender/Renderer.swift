@@ -88,7 +88,7 @@ public final class Renderer {
         // back to front: each window wipes what is behind it, then wears its own snow
         draw(behind, with: encoder)
         for window in world.windows {
-            erase(window.frame, with: encoder)
+            erase(window, with: encoder)
             draw(pile(of: window), with: encoder)
             draw(riding[window.id] ?? [], with: encoder)
             if let plow = window.plow { draw(plow, on: window, with: encoder) }
@@ -107,10 +107,8 @@ public final class Renderer {
     }
 
     private func draw(_ plow: SnowWindow.Plow, on window: SnowWindow, with encoder: MTLRenderCommandEncoder) {
-        let width = window.frame.w
-        let drop = SnowWindow.drop(at: plow.at, width: width)
-        let lean = atan((SnowWindow.drop(at: plow.at + 8, width: width)
-            - SnowWindow.drop(at: plow.at - 8, width: width)) / 16)
+        let drop = window.drop(at: plow.at)
+        let lean = atan((window.drop(at: plow.at + 8) - window.drop(at: plow.at - 8)) / 16)
         var picture = Picture(center: SIMD2(window.frame.x + plow.at, window.frame.y + drop - 14),
                               size: SIMD2(44, 30), angle: lean, facing: plow.direction)
         encoder.setRenderPipelineState(picturePipeline)
@@ -153,7 +151,7 @@ public final class Renderer {
         guard n > 0 else { return [] }
         let x = window.frame.x, y = window.frame.y
         // the pile's underside follows the window's rounded corners
-        func drop(_ px: Float) -> Float { SnowWindow.drop(at: px - x, width: window.frame.w) }
+        func drop(_ px: Float) -> Float { window.drop(at: px - x) }
         func base(_ px: Float) -> Float { y + 1 + drop(px) }
         var top: [SIMD2<Float>] = []
         var start = SIMD2(x, base(x))
@@ -208,10 +206,13 @@ public final class Renderer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
     }
 
-    private func erase(_ frame: Rect, with encoder: MTLRenderCommandEncoder) {
+    private func erase(_ window: SnowWindow, with encoder: MTLRenderCommandEncoder) {
+        let frame = window.frame
         var rect = SIMD4(frame.x, frame.y, frame.w, frame.h)
+        var radius = window.corner
         encoder.setRenderPipelineState(erasePipeline)
         encoder.setVertexBytes(&rect, length: MemoryLayout.size(ofValue: rect), index: 0)
+        encoder.setFragmentBytes(&radius, length: MemoryLayout.size(ofValue: radius), index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 

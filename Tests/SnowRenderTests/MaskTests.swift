@@ -38,11 +38,11 @@ private func world(_ windows: [WindowSnapshot]) -> SnowWorld {
     return world
 }
 
-private func flake(z: Float, in world: inout SnowWorld) {
+private func flake(z: Float, at position: SIMD2<Float> = SIMD2(200.5, 250.5), in world: inout SnowWorld) {
     var flake = Flake.grain(rng: &world.rng)
     flake.z = z
     flake.kind = .soft
-    flake.position = SIMD2(200.5, 250.5)
+    flake.position = position
     world.flakes = [flake]
 }
 
@@ -164,4 +164,18 @@ private func flake(z: Float, in world: inout SnowWorld) {
     #expect(low.edge > 30 && low.edge < high.edge && high.edge < 230, "\(low.edge) \(high.edge)")
     #expect(low.body == 255 && high.body == 255)
     #expect(low.above == 0 && high.above == 0)
+}
+
+private let square = WindowSnapshot(id: 1, frame: Rect(x: 100, y: 200, w: 200, h: 100), corner: 0)
+
+@Test func snowStaysOnTopOfASquareCorner() throws {
+    var scene = world([square])
+    scene.windows[0].pile.fill(ratio: 1)
+    #expect(try alpha(scene, at: [(102, 207)])[0] == 0)
+}
+
+@Test func aSquareCornerHidesSnowRightIntoTheCorner() throws {
+    var scene = world([square])
+    flake(z: 0.95, at: SIMD2(101, 201), in: &scene)
+    #expect(try alpha(scene, at: [(101, 201)])[0] == 0)
 }

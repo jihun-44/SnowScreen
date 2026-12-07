@@ -11,7 +11,7 @@ extension SnowWorld {
         // two steps averaged: one may find the window where it was and the next twice as far on
         let step = (moved + window.lastStep) / (2 * dt)
         window.lastStep = moved
-        let leftBehind = hypot(step.x, step.y) > Snow.letGo
+        let leftBehind = hypot(step.x, step.y) > Snow.letGo || -step.y > Snow.letGoUp
         if leftBehind || abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
             // from where the window was: the snow is left behind, even when the window teleports
             crumble(window: i, velocity: SIMD2(window.velocity.x, max(0, window.velocity.y)), spread: 0.12,
@@ -99,7 +99,7 @@ extension SnowWorld {
                 grain.ride = Flake.Ride(window: windows[i].id, at: at,
                                         speed: out * (25 + rng.unit() * 30) - windows[i].velocity.x * 0.05,
                                         direction: out, time: 6)
-                grain.position = SIMD2(frame.x + at, frame.y + SnowWindow.drop(at: at, width: frame.w) - 1)
+                grain.position = SIMD2(frame.x + at, frame.y + windows[i].drop(at: at) - 1)
                 flakes.append(grain)
             }
         }
@@ -133,7 +133,7 @@ extension SnowWorld {
             let c = Int(floor((lump.position.x - window.frame.x) / Pile.column))
             guard !window.catchesNothing, window.id != lump.shakenFrom, c >= 0, c < window.pile.h.count
             else { continue }
-            let top = window.pile.h[c] - SnowWindow.drop(at: Float(c) * Pile.column, width: window.frame.w)
+            let top = window.pile.h[c] - window.drop(at: Float(c) * Pile.column)
             guard oldBottom <= window.previous.y - top, bottom >= window.frame.y - top,
                   !isCovered(SIMD2(lump.position.x, window.frame.y - 1), above: i) else { continue }
             windows[i].pile.add(mass: lump.mass, at: c, radius: lump.radius)
@@ -179,10 +179,12 @@ extension SnowWindow {
         guard distance > 0 else { return }
         let n = pile.h.count, part = min(0.5, distance * 0.0008)
         slideOffset -= dx * 0.17 / Pile.column   // the cap visibly trails the window
+        let lean = dx / distance                 // 1 all rightwards, -1 all leftwards
         for d in 0..<min(24, n) {
             for side in 0..<2 {
                 let c = side == 1 ? n - 1 - d : d
-                let out = pile.h[c] * part
+                // inertia: it is the side being left behind that crumbles
+                let out = pile.h[c] * part * (1 + 0.8 * (side == 0 ? lean : -lean))
                 pile.h[c] -= out
                 over[side] += out
             }

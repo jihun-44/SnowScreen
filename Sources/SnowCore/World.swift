@@ -12,8 +12,10 @@ enum Snow {
     static let lift: Float = 12000
     static let friction: Float = 800
     static let maxSlide: Float = 200
-    // pt/s: the screen shows the snow about 25 ms late, so faster than this it sits visibly off its window
-    static let letGo: Float = 240
+    // pt/s: a yank this fast takes all the snow off; ordinary drags only shed some. Upward it goes
+    // sooner, because the screen shows snow about 25 ms late and lagging snow then sits inside the window
+    static let letGo: Float = 1100
+    static let letGoUp: Float = 600
 }
 
 /// How much snow is in the air, in flakes per point of screen width.
@@ -34,8 +36,10 @@ public struct WindowSnapshot: Equatable, Sendable {
     public var frame: Rect
     public var holdsSnow: Bool           // false: hides snow behind it but catches none
 
-    public init(id: UInt32, frame: Rect, holdsSnow: Bool = true) {
-        (self.id, self.frame, self.holdsSnow) = (id, frame, holdsSnow)
+    public var corner: Float             // radius of its rounded corners, 0 for a square one
+
+    public init(id: UInt32, frame: Rect, holdsSnow: Bool = true, corner: Float = SnowWindow.corner) {
+        (self.id, self.frame, self.holdsSnow, self.corner) = (id, frame, holdsSnow, corner)
     }
 }
 
@@ -44,6 +48,7 @@ public struct SnowWindow: Sendable {
     public internal(set) var frame: Rect
     public internal(set) var pile: Pile
     var previous: SIMD2<Float>
+    public internal(set) var corner = SnowWindow.corner
     var catchesNothing = false            // under the menu bar, or a Stage Manager thumbnail
     var velocity = SIMD2<Float>.zero
     var lastStep = SIMD2<Float>.zero      // how far it moved in the step before
