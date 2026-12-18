@@ -23,3 +23,23 @@ import Testing
     #expect(pile.mass > 0 && pile.h.max()! <= 14)
     #expect(world.lumps.isEmpty)
 }
+
+@Test func nothingIsDrawnWhileTheDesktopIsSwitching() {
+    #expect(Pace.isSwitching(secondsSinceSpaceChange: 0))
+    #expect(Pace.isSwitching(secondsSinceSpaceChange: -0.01))   // a frame stamped just before the notice
+    #expect(!Pace.isSwitching(secondsSinceSpaceChange: 0.4))
+    #expect(!Pace.isSwitching(secondsSinceSpaceChange: .infinity))
+}
+
+@Test func aSlidingDesktopIsToldFromAMovedWindow() {
+    func windows(_ xs: [Float]) -> [WindowSnapshot] {
+        xs.enumerated().map { WindowSnapshot(id: UInt32($0.offset + 1), frame: Rect(x: $0.element, y: 100, w: 200, h: 150)) }
+    }
+    #expect(WindowList.isSliding(from: windows([16, 47, 193]), to: windows([-90, -59, 87]), screenWidth: 1280))
+    #expect(!WindowList.isSliding(from: windows([16, 47, 193]), to: windows([16, 47, 400]), screenWidth: 1280))
+    #expect(!WindowList.isSliding(from: windows([16, 47]), to: windows([20, 51]), screenWidth: 1280))       // too little
+    #expect(!WindowList.isSliding(from: windows([16, 47]), to: windows([300, 100]), screenWidth: 1280))     // not together
+    #expect(!WindowList.isSliding(from: windows([16]), to: windows([-90]), screenWidth: 1280))              // one small window
+    let full = { (x: Float) in [WindowSnapshot(id: 9, frame: Rect(x: x, y: 29, w: 1280, h: 803))] }
+    #expect(WindowList.isSliding(from: full(5271), to: full(5186), screenWidth: 1280))
+}

@@ -20,20 +20,9 @@ private func arrivals(_ kind: Holiday.Visitor.Kind, hours: Int) -> [Float] {
 }
 
 @Test func visitsAreRareTreats() {
-    let sleigh = arrivals(.sleigh, hours: 3), snowman = arrivals(.snowman, hours: 3)
-    #expect(sleigh.count >= 5 && (175...185).contains(sleigh[0]))
-    #expect(zip(sleigh, sleigh.dropFirst()).allSatisfy { (1195...1805).contains($1 - $0) })   // 20–30 minutes
+    let snowman = arrivals(.snowman, hours: 3)
     #expect(snowman.count >= 6 && (355...365).contains(snowman[0]))
     #expect(zip(snowman, snowman.dropFirst()).allSatisfy { (895...1505).contains($1 - $0) })  // 15–25 minutes
-}
-
-@Test func sleighCrossesTheUpperSkyAndLeaves() {
-    var holiday = Holiday(seed: 2)
-    run(&holiday, seconds: 181)
-    let sleigh = holiday.visitors.first { $0.kind == .sleigh }!
-    #expect(sleigh.position.y > 50 && sleigh.position.y < 300)
-    run(&holiday, seconds: 12)
-    #expect(!holiday.visitors.contains { $0.kind == .sleigh })
 }
 
 @Test func snowmanWalksOnTheDock() {

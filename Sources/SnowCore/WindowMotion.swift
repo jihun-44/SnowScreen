@@ -13,9 +13,17 @@ extension SnowWorld {
         window.lastStep = moved
         let leftBehind = hypot(step.x, step.y) > Snow.letGo || -step.y > Snow.letGoUp
         if leftBehind || abs(change.x / dt) > Snow.fling || change.y / dt > Snow.lift {
-            // from where the window was: the snow is left behind, even when the window teleports
-            crumble(window: i, velocity: SIMD2(window.velocity.x, max(0, window.velocity.y)), spread: 0.12,
-                    from: window.previous)
+            // the first step of a jerk reads half speed in `step`, so this step counts too
+            let up = -min(step.y, moved.y / dt)
+            if up > Snow.letGoUp {
+                // thrown from where the window is now: from behind it the toss would not be seen
+                crumble(window: i, velocity: SIMD2(window.velocity.x, -min(up * Snow.toss, Snow.maxToss)),
+                        spread: 0.04)
+            } else {
+                // from where the window was: the snow is left behind, even when the window teleports
+                crumble(window: i, velocity: SIMD2(window.velocity.x, max(0, window.velocity.y)), spread: 0.12,
+                        from: window.previous)
+            }
             window.pile = windows[i].pile
             window.plow = nil
             window.slideSpeed = 0
@@ -36,6 +44,7 @@ extension SnowWorld {
     /// Breaks the whole cap into clods that let go one after another instead of all at once.
     mutating func crumble(window i: Int, velocity: SIMD2<Float>, spread: Float, from origin: SIMD2<Float>? = nil) {
         let origin = origin ?? SIMD2(windows[i].frame.x, windows[i].frame.y)
+        if velocity.y < 0 { throwPlow(window: i, velocity: velocity) }
         windows[i].plow = nil                  // a thrown window shakes the plow off too
         let count = windows[i].pile.h.count
         var c = 0
@@ -49,7 +58,8 @@ extension SnowWorld {
             if mass > 3 {
                 let position = SIMD2(origin.x + (Float(c) + Float(n) / 2) * Pile.column,
                                      origin.y - mass / Float(n) / 2)
-                let drift = SIMD2(velocity.x + (rng.unit() - 0.5) * 24, velocity.y)
+                var drift = SIMD2(velocity.x + (rng.unit() - 0.5) * 24, velocity.y)
+                if drift.y < 0 { drift.y *= 0.75 + rng.unit() * 0.4 }   // a toss spreads out
                 addLump(at: position, mass: mass, velocity: drift, wait: rng.unit() * spread, from: windows[i].id)
             }
             c += n

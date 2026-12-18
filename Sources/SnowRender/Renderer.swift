@@ -91,13 +91,21 @@ public final class Renderer {
             draw(riding[window.id] ?? [], with: encoder)
             if let plow = window.plow { draw(plow, on: window, with: encoder) }
         }
+        if let plow = world.thrownPlow {       // in the air: in front of every window
+            drawPlow(at: plow.position, angle: plow.angle, facing: plow.direction, with: encoder)
+        }
     }
 
     private func draw(_ plow: SnowWindow.Plow, on window: SnowWindow, with encoder: MTLRenderCommandEncoder) {
         let drop = window.drop(at: plow.at)
         let lean = atan((window.drop(at: plow.at + 8) - window.drop(at: plow.at - 8)) / 16)
-        var picture = Picture(center: SIMD2(window.frame.x + plow.at, window.frame.y + drop - 14),
-                              size: SIMD2(44, 30), angle: lean, facing: plow.direction)
+        drawPlow(at: SIMD2(window.frame.x + plow.at, window.frame.y + drop - 14), angle: lean,
+                 facing: plow.direction, with: encoder)
+    }
+
+    private func drawPlow(at center: SIMD2<Float>, angle: Float, facing: Float,
+                          with encoder: MTLRenderCommandEncoder) {
+        var picture = Picture(center: center, size: SIMD2(44, 30), angle: angle, facing: facing)
         encoder.setRenderPipelineState(picturePipeline)
         encoder.setFragmentTexture(truck, index: 1)
         encoder.setVertexBytes(&picture, length: MemoryLayout<Picture>.stride, index: 0)

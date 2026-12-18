@@ -99,6 +99,23 @@ public enum WindowList {
         return true
     }
 
+    /// A desktop sliding away: the windows shift sideways together. macOS says the desktop changed only
+    /// once the slide is over, and until then they would look thrown.
+    public static func isSliding(from old: [WindowSnapshot], to new: [WindowSnapshot], screenWidth: Float) -> Bool {
+        var before: [UInt32: Rect] = [:]
+        for window in old { before[window.id] = window.frame }
+        var shift: Float?, together = 0
+        for window in new {
+            guard let was = before[window.id] else { continue }
+            let dx = window.frame.x - was.x
+            guard abs(dx) > 40, abs(window.frame.y - was.y) < 2, window.frame.w == was.w else { return false }
+            if let shift, abs(dx - shift) > 2 { return false }
+            shift = dx
+            together += window.frame.w >= screenWidth - 1 ? 2 : 1   // a screen-wide window is evidence enough
+        }
+        return together >= 2
+    }
+
     /// Screen-wide windows that together run from the top (or just under the menu bar, as full-screen
     /// apps do on notched Macs) to the very bottom, over the Dock's place. Browsers split a full-screen
     /// window into tab bar, bookmark bar and page, so one window alone is not enough to look for.

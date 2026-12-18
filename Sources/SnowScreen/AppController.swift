@@ -24,6 +24,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var pauses: Set<String> = []   // why nothing should run: sleep, screen, lock
     private var isResting = false
     private var spaceChangedAt = -Double.infinity
+    private var wipedAt = -Double.infinity      // blanked on the way into a full-screen app
+    private var slidAt = -Double.infinity       // when a desktop was last seen sliding
+    private var slidingFullScreen = false
+    private var lastRead: [WindowSnapshot] = []
     private var polling = WindowPolling()
     private var dock: WindowSnapshot?
     private var dockCheckedAt = -Double.infinity
@@ -243,13 +247,43 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         let elapsed = lastTime.map { link.timestamp - $0 } ?? 1 / 60
         lastTime = link.timestamp
 
-        if let windows = polling.read(at: link.timestamp, mouseDown: NSEvent.pressedMouseButtons != 0,
-                                      all: { WindowList.current(excludingPID: getpid()) },
-                                      only: WindowList.frames(of:)) {
+        let mouseDown = NSEvent.pressedMouseButtons != 0
+        let read = polling.read(at: link.timestamp, mouseDown: mouseDown,
+                                all: { WindowList.current(excludingPID: getpid()) },
+                                only: WindowList.frames(of:))
+        if let windows = read {
+            if !mouseDown, WindowList.isSliding(from: lastRead, to: windows, screenWidth: world.width) {
+                if link.timestamp - slidAt > 0.6 {
+                    slidingFullScreen = false
+                    polling.force()        // the full-screen window coming in is not known yet
+                }
+                slidAt = link.timestamp
+                polling.noteMovement(at: link.timestamp)
+            }
+            lastRead = windows
+            if link.timestamp - slidAt < 0.6, windows.contains(where: {
+                $0.frame.w >= world.width - 1 && $0.frame.h >= world.height - world.topInset - 1
+            }) { slidingFullScreen = true }
+        }
+        // mid-slide: hold the picture still and leave the snow alone until the desktop has landed.
+        // Towards or from a full-screen app, show nothing.
+        // shortcut: a swipe held still half-way for over 0.6 s is taken as over
+        if link.timestamp - slidAt < 0.6, spaceChangedAt < slidAt {
+            if slidingFullScreen, !isResting {
+                present(nil)
+                characters.update(cat: nil, visitors: [], height: 0)
+                isResting = true
+            }
+            world.settle()
+            lastTime = nil
+            return
+        }
+
+        if let windows = read {
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
             // nothing to show: a full-screen window, or windows covering everything snow could be seen on
             isFullScreen = WindowList.hasFullScreen(windows, screen: bounds, topInset: world.topInset)
-            if isFullScreen
+            if isFullScreen || Pace.isSwitching(secondsSinceSpaceChange: link.timestamp - wipedAt)
                 || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset) {
                 if !isResting { present(nil) }
                 isResting = true
@@ -302,7 +336,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         setFrameRate(isResting && visitors.isEmpty && !catMoves ? 5 : Pace.framesPerSecond(quick: polling.isQuick(at: link.timestamp)),
                      on: link)
         // nobody barges into a full-screen app; over a resting screen they still pass
-        characters.update(cat: catLook, visitors: isFullScreen ? [] : visitors, height: world.height)
+        let switching = Pace.isSwitching(secondsSinceSpaceChange: link.timestamp - wipedAt)
+        characters.update(cat: switching ? nil : catLook, visitors: isFullScreen || switching ? [] : visitors,
+                          height: world.height)
         if isResting { return }
 
         if NSEvent.modifierFlags.contains(.option), let last = lastCursor, last != cursor {
@@ -439,6 +475,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     @objc private func didChangeSpace() {
         spaceChangedAt = CACurrentMediaTime()
         polling.force()
+        // on the way into a full-screen app, wipe at once; the snow itself is kept. Between desktops nothing blinks.
+        guard let world, pauses.isEmpty,
+              WindowList.hasFullScreen(WindowList.current(excludingPID: getpid()),
+                                       screen: Rect(x: 0, y: 0, w: world.width, h: world.height),
+                                       topInset: world.topInset) else { return }
+        wipedAt = spaceChangedAt
+        present(nil)
+        characters.update(cat: nil, visitors: [], height: 0)
+        isResting = true
     }
 
     /// An app came or went, so the Dock may have changed its width.
