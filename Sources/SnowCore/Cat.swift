@@ -1,12 +1,12 @@
 import Foundation
 
 /// A black cat that lives at the bottom of the screen, with the Dock to climb onto: it mostly sits and
-/// watches the cursor, now and then runs or rolls, steals the head of a passing snowman, and leaps to hang
+/// follows the cursor with its eyes, now and then runs or rolls, steals the head of a passing snowman, and leaps to hang
 /// from a cursor brought near.
 public struct Cat: Sendable {
     /// The names are the picture files'.
     public enum Frame: String, CaseIterable, Sendable {
-        case sit, half, blink, lookLeft, lookRight, lookUp, tilt, swipe
+        case sit, half, blink, swipe
         case peek, peek2, peek3, peek4                                     // leaning out, further each
         case play, play2, play3, play4                                     // with a snowball
         case paw, paw2, dig, dig2, shake, shake2
@@ -24,9 +24,12 @@ public struct Cat: Sendable {
         public internal(set) var facing: Float = 1              // 1 rightwards, -1 leftwards
         public internal(set) var squash: Float = 0              // how much shorter it stands, 0.1 = a tenth
         public internal(set) var angle: Float = 0               // swung about its centre, radians, clockwise
+        public internal(set) var eyes = SIMD2<Float>.zero       // the sitting cat's pupils, off the middle of its eyes
     }
 
     public static let size = SIMD2<Float>(88, 112)
+    /// The sitting picture's eyes from its centre: the pupils are drawn there.
+    public static let eyeCentres: [SIMD2<Float>] = [SIMD2(-9.75, 16.5), SIMD2(6.75, 16.5)]
     /// Where the raised paws are in each hanging picture, from its centre: that spot holds the cursor's tip.
     public static func paw(_ frame: Frame) -> SIMD2<Float> {
         SIMD2(frame == .hang3 ? 15 : 0, -49)
@@ -216,24 +219,24 @@ public struct Cat: Sendable {
         }
         look.squash = 0
         look.angle = 0
+        look.eyes = .zero
         switch act {
         case .sit:
             let beat = age.truncatingRemainder(dividingBy: 4.3)
-            let to = cursor - SIMD2(x, under - 60)
+            let to = cursor - SIMD2(x, under - 40)      // from between its eyes
             if calm {
                 look.frame = .sit
             } else if settles, age < Cat.rising {
                 look.frame = Cat.rise[max(0, 7 - Int(age / Cat.rising * 8))]
             } else if beat > 4.05 {      // lids half down, shut, half up
                 look.frame = beat > 4.11 && beat < 4.21 ? .blink : .half
-            } else if (to * to).sum() < 130 * 130 {
-                look.frame = .tilt       // what is that, so close?
-            } else if (to * to).sum() > 450 * 450 {
-                look.frame = .sit        // too far off to care
-            } else if to.y < -150 && abs(to.x) < -to.y {
-                look.frame = .lookUp
             } else {
-                look.frame = to.x < -120 ? .lookLeft : to.x > 120 ? .lookRight : .sit
+                look.frame = .sit
+            }
+            if look.frame == .sit {       // the pupils are drawn apart, and follow the cursor
+                let glance = to / max(120, (to * to).sum().squareRoot())
+                let step: Float = calm ? 1 : 2     // steps per point: whole Retina pixels, coarser while resting
+                look.eyes = SIMD2((glance.x * 2.5 * step).rounded() / step, (glance.y * 2.2 * step).rounded() / step)
             }
             look.facing = 1
         case .crouch:     // gets to its feet

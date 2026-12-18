@@ -13,7 +13,7 @@ private let art = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     look.position = SIMD2(100, 150)
     characters.update(cat: look, visitors: [], height: 200)
     let shown = (characters.layer.sublayers ?? []).filter { !$0.isHidden }
-    #expect(shown.count == 1)
+    #expect(shown.count == 3)                                    // the cat and its two pupils
     #expect(shown[0].position == CGPoint(x: 100, y: 50) && shown[0].bounds.width == CGFloat(Cat.size.x))
     let image = shown[0].contents as! CGImage
     #expect(image.width == Int(Cat.size.x) * 2)                 // a pixel for every Retina pixel

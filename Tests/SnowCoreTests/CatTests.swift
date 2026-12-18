@@ -58,7 +58,7 @@ private func run(_ cat: inout Cat, _ holiday: inout Holiday, seconds: Float, cur
                  holiday: &holiday, calm: true)
         if looks.last != cat.look { looks.append(cat.look) }
     }
-    #expect(looks.count == 1)
+    #expect(looks.count <= 3 && Set(looks.map(\.frame)) == [.sit])    // only its eyes, a point at a time
 }
 
 @Test func itCrouchesThenPicksUpSpeed() {
@@ -188,7 +188,7 @@ private func pawTip(_ look: Cat.Look) -> SIMD2<Float> {
 
 @Test func itCannotReachHighNorLeapWhileResting() {
     var (cat, holiday, near) = sittingCat()
-    run(&cat, &holiday, seconds: 1, cursor: near + SIMD2(0, -200)) { #expect([.sit, .half, .blink, .lookUp, .lookLeft, .lookRight].contains($0.look.frame)) }
+    run(&cat, &holiday, seconds: 1, cursor: near + SIMD2(0, -200)) { #expect([.sit, .half, .blink].contains($0.look.frame)) }
     for _ in 0..<30 {
         cat.step(dt: 0.2, width: 1000, ground: ground, cursor: near, holiday: &holiday, calm: true)
         #expect(![.ready2, .soar, .swing1].contains(cat.look.frame))
@@ -304,4 +304,17 @@ private func pawTip(_ look: Cat.Look) -> SIMD2<Float> {
     #expect(ran > 0)
     #expect(landed > 0.05)
     #expect(dug > 0.03)
+}
+
+@Test func itsPupilsFollowTheCursorWhileItSits() {
+    var cat = Cat(width: 1000, seed: 1), holiday = Holiday(seed: 1)
+    func eyes(toward cursor: SIMD2<Float>) -> SIMD2<Float> {
+        run(&cat, &holiday, seconds: 0.1, cursor: cursor)
+        return cat.look.eyes
+    }
+    let at = SIMD2<Float>(700, ground - 40)
+    #expect(eyes(toward: at + SIMD2(400, 0)).x > 2 && eyes(toward: at - SIMD2(400, 0)).x < -2)
+    #expect(eyes(toward: at - SIMD2(0, 400)).y < -1.5)
+    let slightly = eyes(toward: at - SIMD2(60, 300))
+    #expect(slightly.x < 0 && slightly.x > -2)       // by degrees, not left or right only
 }

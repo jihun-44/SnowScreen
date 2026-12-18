@@ -8,7 +8,7 @@ import AppKit
 let acts = ["dig", "dig2", "paw2", "paw", "shake", "shake2", "fall", "fall2"]
 let peeks = ["peek", "peek2", "peek3", "peek4", "play", "play2", "play3", "play4"]   // the last four with a snowball
 let jumps = ["ready", "ready2", "leap", "soar", "fly", "drop", "land", "land2"]
-let idle: [String?] = ["sit", "half", "blink", nil, "lookLeft", "lookRight", "lookUp", "tilt"]
+let idle: [String?] = ["sit", "half", "blink", nil, nil, nil, nil, nil]
 let runs = (1...8).map { "run\($0)" }
 let walks: [String?] = [nil] + (1...7).map { "walk\($0)" }     // the sheet's first cat is lying down
 let rises = (1...8).map { "rise\($0)" }, rolls = (1...8).map { "roll\($0)" }
