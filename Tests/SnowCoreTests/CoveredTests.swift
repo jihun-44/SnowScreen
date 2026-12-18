@@ -32,3 +32,15 @@ private func covered(_ windows: [WindowSnapshot]) -> Bool {
 @Test func aSmallWindowBehindIsHidden() {
     #expect(covered([snap(2, 300, 300, 300, 200), snap(1, 0, 25, 1000, 700)]))
 }
+
+@Test func aFullScreenDesktopIsFollowedWhileItSlides() {
+    let screen = Rect(x: 0, y: 0, w: 1000, h: 800)
+    func offset(x: Float, w: Float = 1000) -> Float? {
+        WindowList.fullScreenOffset([WindowSnapshot(id: 1, frame: Rect(x: x, y: 30, w: w, h: 770))],
+                                    screen: screen, topInset: 30)
+    }
+    #expect(offset(x: 700) == 700)
+    #expect(offset(x: -700) == -700)
+    #expect(offset(x: 0) == 0)                   // arrived
+    #expect(offset(x: 700, w: 300) == nil)       // an ordinary window
+}

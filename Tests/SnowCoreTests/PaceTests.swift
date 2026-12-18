@@ -43,3 +43,8 @@ import Testing
     let full = { (x: Float) in [WindowSnapshot(id: 9, frame: Rect(x: x, y: 29, w: 1280, h: 803))] }
     #expect(WindowList.isSliding(from: full(5271), to: full(5186), screenWidth: 1280))
 }
+
+@Test func aCoveredScreenWaitsBeforeSnowingAgain() {
+    #expect(Pace.isStillCovered(secondsSinceCovered: 0.3))     // a swipe away has only just begun
+    #expect(!Pace.isStillCovered(secondsSinceCovered: 0.7))
+}
