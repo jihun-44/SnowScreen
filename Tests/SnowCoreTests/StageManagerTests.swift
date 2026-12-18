@@ -1,11 +1,12 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import SnowCore
 
-private func entry(_ id: Int, _ owner: String, _ bounds: CGRect) -> [String: Any] {
+private func entry(_ id: Int, _ owner: String, _ bounds: CGRect) -> NSDictionary {
     [kCGWindowNumber as String: id, kCGWindowLayer as String: 0, kCGWindowAlpha as String: 1.0,
      kCGWindowOwnerPID as String: 10, kCGWindowOwnerName as String: owner,
-     kCGWindowBounds as String: bounds.dictionaryRepresentation]
+     kCGWindowBounds as String: bounds.dictionaryRepresentation] as [String: Any] as NSDictionary
 }
 
 @Test func stageManagerThumbnailsHoldNoSnow() {

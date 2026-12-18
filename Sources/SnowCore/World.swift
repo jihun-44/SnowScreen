@@ -1,16 +1,21 @@
 import Foundation
 
 enum Snow {
-    static let depth: Float = 12          // tallest a window's snow gets, pt
+    static let depth: Float = 18          // tallest a window's snow gets, pt
     static let gravity: Float = 700
     static let maxFlakes = 7000
-    static let grainMass: Float = 1.3
+    static let slideReach: Float = 60     // grains landing this close to an edge slide off it, pt
+    static let grainMass: Float = 5.8   // what one grain adds to a pile and takes from it
     // pt/s²: starts sliding / whole cap goes / dropped from under it
-    static let slip: Float = 4500
-    static let fling: Float = 24000
-    static let lift: Float = 12000
+    static let slip: Float = 6000
+    static let fling: Float = 32000
+    static let lift: Float = 16000
     static let friction: Float = 800
     static let maxSlide: Float = 200
+    // pt/s: a yank this fast takes all the snow off; ordinary drags only shed some. Upward it goes
+    // sooner, because the screen shows snow about 25 ms late and lagging snow then sits inside the window
+    static let letGo: Float = 1600
+    static let letGoUp: Float = 850
 }
 
 /// How much snow is in the air, in flakes per point of screen width.
@@ -19,9 +24,9 @@ public enum SnowAmount: String, CaseIterable, Sendable {
 
     var density: Float {
         switch self {
-        case .light: 0.25
-        case .normal: 0.6
-        case .heavy: 1.5
+        case .light: 0.18
+        case .normal: 0.42
+        case .heavy: 1.05
         }
     }
 }
@@ -31,8 +36,10 @@ public struct WindowSnapshot: Equatable, Sendable {
     public var frame: Rect
     public var holdsSnow: Bool           // false: hides snow behind it but catches none
 
-    public init(id: UInt32, frame: Rect, holdsSnow: Bool = true) {
-        (self.id, self.frame, self.holdsSnow) = (id, frame, holdsSnow)
+    public var corner: Float             // radius of its rounded corners, 0 for a square one
+
+    public init(id: UInt32, frame: Rect, holdsSnow: Bool = true, corner: Float = SnowWindow.corner) {
+        (self.id, self.frame, self.holdsSnow, self.corner) = (id, frame, holdsSnow, corner)
     }
 }
 
@@ -41,8 +48,10 @@ public struct SnowWindow: Sendable {
     public internal(set) var frame: Rect
     public internal(set) var pile: Pile
     var previous: SIMD2<Float>
+    public internal(set) var corner = SnowWindow.corner
     var catchesNothing = false            // under the menu bar, or a Stage Manager thumbnail
     var velocity = SIMD2<Float>.zero
+    var lastStep = SIMD2<Float>.zero      // how far it moved in the step before
     var slideSpeed: Float = 0
     var slideOffset: Float = 0
     var over = SIMD2<Float>.zero          // snow waiting to pour off the left (x) and right (y) edge
@@ -84,6 +93,7 @@ public struct Lump: Sendable {
     public var position, velocity: SIMD2<Float>
     public var mass, radius, wait, age: Float
     public var bits: [SIMD3<Float>]       // x, y offset in radii; dot size
+    var shakenFrom: UInt32?               // the window it left, which it does not land on again
 }
 
 public struct SnowWorld: Sendable {

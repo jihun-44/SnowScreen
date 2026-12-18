@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import SnowCore
 
@@ -22,10 +23,11 @@ private func snowy(_ windows: [WindowSnapshot], topInset: Float = 0) -> SnowWorl
     return world
 }
 
-private func entry(id: Int, layer: Int = 0, alpha: Double = 1, pid: Int = 10, width: CGFloat = 400) -> [String: Any] {
+private func entry(id: Int, layer: Int = 0, alpha: Double = 1, pid: Int = 10, width: CGFloat = 400) -> NSDictionary {
     [kCGWindowNumber as String: id, kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
      kCGWindowOwnerPID as String: pid,
      kCGWindowBounds as String: CGRect(x: 10, y: 50, width: width, height: 300).dictionaryRepresentation]
+        as [String: Any] as NSDictionary
 }
 
 @Test func parseKeepsOnlyNormalWindows() {

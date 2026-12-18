@@ -43,3 +43,17 @@ private func arrivals(_ kind: Holiday.Visitor.Kind, hours: Int) -> [Float] {
     let feet = snowman.position.y + snowman.size.y / 2
     #expect(feet <= 780 && feet > 776)
 }
+
+@Test func theSnowmanClimbsOverTheDock() {
+    var holiday = Holiday(seed: 3)
+    let dock = Rect(x: 300, y: 730, w: 600, h: 46)
+    var checked = 0
+    for _ in 0..<(400 * 30) {
+        holiday.step(dt: 1 / 30, width: 1280, height: 832, ground: 830, perch: dock)
+        guard let man = holiday.visitors.first(where: { $0.kind == .snowman }) else { continue }
+        let x = man.position.x, under = man.position.y + man.size.y / 2
+        if x > 330, x < 870 { #expect(under <= 730 && under > 726); checked += 1 }
+        if x < 270 || x > 930 { #expect(under <= 830 && under > 826); checked += 1 }
+    }
+    #expect(checked > 100)
+}

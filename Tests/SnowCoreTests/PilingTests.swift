@@ -51,3 +51,12 @@ private func mass(_ world: SnowWorld) -> Float { world.windows.reduce(0) { $0 + 
     run(&scene, seconds: 60)
     #expect(mass(scene) > 0)
 }
+
+// what pours off an edge is taken out grain by grain, so a grain must put the same back
+@Test func aGrainAddsAsMuchAsItTakesAway() {
+    var rng = SplitMix64(seed: 1)
+    var pile = Pile(width: 200, depth: Snow.depth, rng: &rng)
+    pile.deposit(column: 50)
+    #expect(abs(pile.mass - Snow.grainMass) < 0.01)
+    #expect(Snow.grainMass > 5)
+}

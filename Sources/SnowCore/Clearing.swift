@@ -10,7 +10,7 @@ extension SnowWorld {
                 let x = frame.x + Float(c) * Pile.column, d = abs(x - cursor.x)
                 if d > radius || isCovered(SIMD2(x, frame.y - 1), above: i) { continue }
                 let bottom = cursor.y + (radius * radius - d * d).squareRoot()   // lowest point of the brush
-                let drop = SnowWindow.drop(at: Float(c) * Pile.column, width: frame.w)
+                let drop = windows[i].drop(at: Float(c) * Pile.column)
                 let top = frame.y + drop - windows[i].pile.h[c]
                 if bottom > top, cursor.y - radius < frame.y {
                     scrape(window: i, column: c, amount: bottom - top, velocity: SIMD2(dx * 8, -20))
@@ -46,7 +46,7 @@ extension SnowWorld {
             grain.kind = .dot
             grain.isLoose = true
             grain.position = SIMD2(frame.x + Float(c) * Pile.column,
-                                   frame.y + SnowWindow.drop(at: Float(c) * Pile.column, width: frame.w)
+                                   frame.y + windows[i].drop(at: Float(c) * Pile.column)
                                        - windows[i].pile.h[c] - rng.unit() * cut)
             grain.velocity = SIMD2(velocity.x + (rng.unit() - 0.5) * 90, velocity.y - rng.unit() * 70)
             flakes.append(grain)

@@ -15,7 +15,7 @@ private let single = WindowSnapshot(id: 1, frame: Rect(x: 300, y: 500, w: 300, h
 
 @Test func startsAlreadySnowing() {
     let world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1)
-    #expect(world.flakes.count == 600)
+    #expect(world.flakes.count == 420)
     #expect(world.flakes.filter { $0.position.y > 400 }.count >= 200)
 }
 

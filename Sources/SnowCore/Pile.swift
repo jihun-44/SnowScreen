@@ -31,7 +31,7 @@ public struct Pile: Sendable {
         return (right - left) / (8 * Pile.column)
     }
 
-    private static let kernel: [Float] = [0.12, 0.3, 0.45, 0.3, 0.12]
+    private static let kernel: [Float] = [0.25, 0.45, 0.7, 0.95, 1.1, 0.95, 0.7, 0.45, 0.25]
 
     mutating func deposit(column: Int) {
         let n = h.count
@@ -44,7 +44,7 @@ public struct Pile: Sendable {
             else { break }
         }
         for (i, amount) in Pile.kernel.enumerated() {
-            let k = c + i - 2
+            let k = c + i - 4
             if k >= 0, k < n { h[k] = max(h[k], min(cap[k], h[k] + amount)) }
         }
     }

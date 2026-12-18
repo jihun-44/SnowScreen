@@ -5,11 +5,13 @@ extension SnowWindow {
     public static let corner: Float = 16
 
     /// How far below the window's top edge its surface is, `x` points from the left edge.
-    public static func drop(at x: Float, width: Float) -> Float {
+    public static func drop(at x: Float, width: Float, corner: Float = corner) -> Float {
         let d = max(0, min(x, width - x))
         guard d < corner else { return 0 }
         return corner - (corner * corner - (corner - d) * (corner - d)).squareRoot()
     }
+
+    public func drop(at x: Float) -> Float { Self.drop(at: x, width: frame.w, corner: corner) }
 
     /// A little snow plow clearing this window's top.
     public struct Plow: Sendable {
@@ -72,7 +74,7 @@ extension SnowWorld {
 
     private func needsPlow(window i: Int) -> Bool {
         let window = windows[i], frame = window.frame
-        guard plows, plowOnly == nil || plowOnly == window.id, pilesSnow, gust <= 0, !window.catchesNothing,
+        guard plows, plowOnly == nil || plowOnly == window.id, pilesSnow, gust <= 0, !window.catchesNothing, window.id != Dock.id, window.id != Dock.floorID,
               frame.w >= 160,
               !windows.contains(where: { $0.plow != nil }),          // one at a time
               window.pile.mass > 0.7 * window.pile.cap.reduce(0, +)

@@ -13,6 +13,7 @@ app="$out/SnowScreen.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
 cp "$products/SnowScreen" "$app/Contents/MacOS/SnowScreen"
+mkdir -p "$app/Contents/Resources" && cp -R Resources/art "$app/Contents/Resources/"
 ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 # the debug map names object files by their full path, home folder included
 strip -S "$app/Contents/MacOS/SnowScreen"

@@ -1,37 +1,77 @@
 import CoreGraphics
 import Foundation
+#if os(macOS)
+import AppKit
+import os
+#endif
 
 public enum WindowList {
 #if os(macOS)   // iPadOS has no list of other apps' windows
     /// `raw` is front to back, as CoreGraphics lists it; the result is back to front.
     /// Only number, layer, alpha, owner and bounds are read: never titles.
-    public static func parse(_ raw: [[String: Any]], excludingPID: Int32) -> [WindowSnapshot] {
+    /// The entries stay as the system made them: turning every one into a Swift dictionary costs more
+    /// than the few values looked up here.
+    public static func parse(_ raw: [NSDictionary], excludingPID: Int32,
+                             squarePIDs: Set<Int32> = []) -> [WindowSnapshot] {
         // Stage Manager draws its side windows tilted, so their listed rectangle is mostly thin air.
         // It lays a window of its own exactly over each of them, which gives them away.
         let thumbnails = raw.compactMap { entry -> CGRect? in
-            guard entry[kCGWindowOwnerName as String] as? String == "WindowManager",
-                  let dictionary = entry[kCGWindowBounds as String] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: dictionary)
+            guard let owner = entry[kCGWindowOwnerName] as? NSString, owner.isEqual(to: "WindowManager")
+            else { return nil }
+            return bounds(of: entry)
         }
         return raw.reversed().compactMap { entry in
-            guard let id = entry[kCGWindowNumber as String] as? Int,
-                  entry[kCGWindowLayer as String] as? Int == 0,
-                  let alpha = entry[kCGWindowAlpha as String] as? Double, alpha > 0.05,
-                  let pid = entry[kCGWindowOwnerPID as String] as? Int, pid != Int(excludingPID),
-                  let dictionary = entry[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: dictionary),
-                  bounds.width >= 80, bounds.height >= 40
+            // the layer first: it rules out the menu bar and everything else that is not a window
+            guard entry[kCGWindowLayer] as? Int == 0,
+                  let id = entry[kCGWindowNumber] as? Int,
+                  let alpha = entry[kCGWindowAlpha] as? Double, alpha > 0.05,
+                  let pid = entry[kCGWindowOwnerPID] as? Int, pid != Int(excludingPID),
+                  let bounds = bounds(of: entry), bounds.width >= 80, bounds.height >= 40
             else { return nil }
-            let frame = Rect(x: Float(bounds.minX), y: Float(bounds.minY),
-                             w: Float(bounds.width), h: Float(bounds.height))
-            return WindowSnapshot(id: UInt32(id), frame: frame, holdsSnow: !thumbnails.contains(bounds))
+            return WindowSnapshot(id: UInt32(id), frame: Rect(bounds), holdsSnow: !thumbnails.contains(bounds),
+                                  corner: squarePIDs.contains(Int32(pid)) ? 0 : SnowWindow.corner)
         }
+    }
+
+    private static func bounds(of entry: NSDictionary) -> CGRect? {
+        (entry[kCGWindowBounds] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
     }
 
     public static func current(excludingPID: Int32) -> [WindowSnapshot] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
-        return parse(raw, excludingPID: excludingPID)
+        let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as NSArray? as? [NSDictionary] ?? []
+        return parse(raw, excludingPID: excludingPID, squarePIDs: squarePIDs())
+    }
+
+    private static let squares = OSAllocatedUnfairLock(initialState: (at: -Double.infinity, pids: Set<Int32>()))
+
+    /// The system does not tell how round a window is, so the square ones are known by their app.
+    private static func squarePIDs() -> Set<Int32> {
+        let now = ProcessInfo.processInfo.systemUptime
+        return squares.withLock { known in
+            // asking costs about as much as listing the windows, so only every other second
+            if now - known.at >= 2 {
+                let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Stickies")
+                known = (now, Set(apps.map(\.processIdentifier)))
+            }
+            return known.pids
+        }
+    }
+
+    /// Where these windows are now, far cheaper than listing everything. One that is gone is left out.
+    public static func frames(of ids: [UInt32]) -> [UInt32: Rect] {
+        // the system wants the numbers themselves in the array's pointer slots
+        var slots = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard let array = CFArrayCreate(nil, &slots, slots.count, nil),
+              let raw = CGWindowListCreateDescriptionFromArray(array) as NSArray? as? [NSDictionary]
+        else { return [:] }
+        var frames: [UInt32: Rect] = [:]
+        for entry in raw {
+            if let id = entry[kCGWindowNumber] as? Int, let bounds = bounds(of: entry) {
+                frames[UInt32(id)] = Rect(bounds)
+            }
+        }
+        return frames
     }
 #endif
 
@@ -79,6 +119,12 @@ public enum WindowList {
         return reach >= end
     }
 }
+
+#if os(macOS)
+private extension Rect {
+    init(_ r: CGRect) { self.init(x: Float(r.minX), y: Float(r.minY), w: Float(r.width), h: Float(r.height)) }
+}
+#endif
 
 extension SnowWorld {
     private static let stashLimit = 100
@@ -142,6 +188,7 @@ extension SnowWorld {
             let catchesNothing = frame.y <= topInset + 1 || !snapshot.holdsSnow
             if catchesNothing, !window.catchesNothing { newlyBare.append(next.count) }
             window.catchesNothing = catchesNothing
+            window.corner = snapshot.corner
             next.append(window)
         }
         windows = next
@@ -180,6 +227,7 @@ extension SnowWindow {
     mutating func rest(at origin: SIMD2<Float>) {
         previous = origin
         velocity = .zero
+        lastStep = .zero
         slideSpeed = 0
         slideOffset = 0
     }
