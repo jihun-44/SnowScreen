@@ -17,7 +17,7 @@ func pale(_ r: Int, _ g: Int, _ b: Int) -> Bool { min(r, g, b) > 90 && max(r, g,
 
 func sheet(_ path: String, _ names: [String?], scale: Double, darken: Bool = false, depth: Int = 8,
            border: (Int, Int, Int) -> Bool = white, canvas: (w: Int, h: Int) = (176, 160), marked: Bool = false,
-           mirrored: Set<String> = [], leftAligned: Set<String> = []) {        // twice the size in points
+           mirrored: Set<String> = [], leftAligned: Set<String> = [], mounds: [Double] = []) {        // twice the size in points
     let image = NSImage(contentsOfFile: path)!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
     let (w, h) = (image.width, image.height)
     var p = [UInt8](repeating: 0, count: w * h * 4)
@@ -63,6 +63,18 @@ func sheet(_ path: String, _ names: [String?], scale: Double, darken: Bool = fal
     for i in w..<w * h - w where p[i * 4 + 3] > 0 && [i - 1, i + 1, i - w, i + w].contains(where: { p[$0 * 4 + 3] == 0 })
         && Int(p[i * 4]) + Int(p[i * 4 + 1]) > 180 { fringe.append(i) }
     for i in fringe { for c in 0..<4 { p[i * 4 + c] /= 3 } }
+    // the snow drawn under each snowman goes (the app draws its own): low down, only the bottom ball
+    // stays, and gets back the outline the snow was covering
+    if !mounds.isEmpty {
+        for y in 610..<h {
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                let d = mounds.map { pow((Double(x) - $0) / 160, 2) + pow(Double(y - 572) / 96, 2) }.min()!
+                if d > 1 { for c in 0..<4 { p[i + c] = 0 } }
+                else if d > 0.92, y > 630, p[i + 3] > 0 { (p[i], p[i + 1], p[i + 2], p[i + 3]) = (92, 118, 142, 255) }
+            }
+        }
+    }
     if darken {                                       // grey fur down to the other sheet's black, gradually
         for i in 0..<w * h {
             let top = Int(max(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]))
@@ -206,7 +218,7 @@ let args = CommandLine.arguments
 try! FileManager.default.createDirectory(atPath: "Resources/art", withIntermediateDirectories: true)
 sheet(args[1], poses, scale: 0.49, depth: 10, border: cream)
 sheet(args[2], runs.map { $0 }, scale: 0.62, darken: true, depth: 5, border: pale)   // drawn smaller, and greyer
-sheet(args[3], ["snowman", "headless"], scale: 0.245, canvas: (112, 156))
+sheet(args[3], ["snowman", "headless"], scale: 0.245, canvas: (112, 156), mounds: [359, 982])
 sheet(args[4], ["sleigh"], scale: 0.325, depth: 11, canvas: (440, 160))
 sheet(args[5], tricks, scale: 0.5, border: cream, marked: true, mirrored: ["walk2"], leftAligned: ["peek", "peek2"])
 sheet(args[6], jumps.map { $0 }, scale: 0.5, border: cream, marked: true)
