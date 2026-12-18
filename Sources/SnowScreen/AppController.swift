@@ -11,8 +11,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var queue: MTLCommandQueue!
     private var renderer: Renderer!
     private var characters: Characters!
-    private var window: NSWindow!
-    private var view: OverlayView!
+    // one snow window for each desktop, so that macOS slides the snow along with that desktop's windows
+    private var overlays: [NSWindow] = []
+    private var overlayMadeAt = -Double.infinity
+    private var cast: NSWindow!     // the cat and visitors: fixed over every desktop, never left behind on one
     private var statusItem: NSStatusItem!
     private let toggleItem = NSMenuItem(title: "눈 끄기", action: #selector(toggle), keyEquivalent: "")
     private let blowItem = NSMenuItem(title: "눈 날리기", action: #selector(blow), keyEquivalent: "")
@@ -27,6 +29,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var wipedAt = -Double.infinity      // blanked on the way into a full-screen app
     private var slidAt = -Double.infinity       // when a desktop was last seen sliding
     private var slidingFullScreen = false
+    private var isFullScreenPassing = false     // one is on its way in or still mostly there: no cat on it
+    private var leftFullScreen: Bool?           // whether the slide under way started from a full screen
+    private var coveredAt = -Double.infinity    // when this desktop last had nothing to show
     private var lastRead: [WindowSnapshot] = []
     private var polling = WindowPolling()
     private var dock: WindowSnapshot?
@@ -62,7 +67,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
             return
         }
         (self.device, self.queue, self.renderer, self.characters) = (device, queue, renderer, characters)
-        makeWindow()
+        makeCast()
         makeMenu()
         observe()
         start()
@@ -70,18 +75,50 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         enableLaunchAtLoginOnce()
     }
 
-    private func makeWindow() {
-        window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    /// A clear window that lets every click through.
+    private func makeWindow(level above: Int, behavior: NSWindow.CollectionBehavior) -> NSWindow {
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
         window.ignoresMouseEvents = true
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + above)
+        window.collectionBehavior = behavior
         window.isReleasedWhenClosed = false
-        view = OverlayView(device: device)
-        window.contentView = view
-        view.layer?.addSublayer(characters.layer)
+        if let screen { window.setFrame(screen.frame, display: false) }
+        return window
+    }
+
+    private func makeCast() {
+        cast = makeWindow(level: 2, behavior: [.canJoinAllSpaces, .stationary, .ignoresCycle])
+        cast.contentView?.wantsLayer = true
+        cast.contentView?.layer?.addSublayer(characters.layer)
+    }
+
+    /// The snow window of the desktop on screen. A full-screen app gets none.
+    private func overlay(making: Bool) -> NSWindow? {
+        let here = overlays.filter(\.isOnActiveSpace)
+        // a desktop that was removed hands its window to another one
+        for extra in here.dropFirst() {
+            extra.orderOut(nil)
+            overlays.removeAll { $0 === extra }
+        }
+        if let first = here.first { return first }
+        let now = CACurrentMediaTime()
+        // not mid-switch, and not again before the last one has shown up
+        guard making, !isFullScreen, now - spaceChangedAt > 0.3, now - overlayMadeAt > 0.5 else { return nil }
+        overlayMadeAt = now
+        let window = makeWindow(level: 1, behavior: [.transient, .ignoresCycle])
+        window.contentView = OverlayView(device: device)
+        window.orderFrontRegardless()
+        overlays.append(window)
+        return window
+    }
+
+    private func closeOverlays() {
+        for window in overlays { window.orderOut(nil) }
+        overlays = []
+        overlayMadeAt = -.infinity
     }
 
     private func makeMenu() {
@@ -154,9 +191,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
 
     private func start() {
         guard makeWorld() else { return }
-        window.orderFrontRegardless()
-        view.fitDrawable()
-        let link = view.displayLink(target: self, selector: #selector(tick))
+        cast.orderFrontRegardless()
+        let link = cast.contentView!.displayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = frameRate(Pace.framesPerSecond(quick: false))
         link.isPaused = !pauses.isEmpty
         link.add(to: .main, forMode: .common)
@@ -175,13 +211,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         link?.invalidate()
         link = nil
         world = nil
-        window.orderOut(nil)
+        closeOverlays()
+        cast.orderOut(nil)
     }
 
     /// Fits the window to the screen and starts the snow over.
     private func makeWorld() -> Bool {
         guard let screen else { return false }
-        window.setFrame(screen.frame, display: false)
+        cast.setFrame(screen.frame, display: false)
+        closeOverlays()
         world = SnowWorld(width: Float(screen.frame.width), height: Float(screen.frame.height),
                           topInset: Float(screen.frame.maxY - screen.visibleFrame.maxY),
                           seed: UInt64.random(in: .min ... .max), amount: .normal)
@@ -261,6 +299,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
                 polling.noteMovement(at: link.timestamp)
             }
             lastRead = windows
+            // the cat stays put while desktops slide: it leaves as soon as a full-screen one comes in,
+            // and is back once one going out is more than half gone
+            let offset = mouseDown ? nil : WindowList.fullScreenOffset(
+                windows, screen: Rect(x: 0, y: 0, w: world.width, h: world.height), topInset: world.topInset)
+            if let offset, abs(offset) > 1 {
+                let leaving = leftFullScreen ?? isFullScreen
+                leftFullScreen = leaving
+                isFullScreenPassing = !leaving || abs(offset) < world.width / 2
+                if isFullScreenPassing {
+                    characters.update(cat: nil, visitors: [], height: 0)
+                } else if showsCat {
+                    characters.update(cat: cat?.look, visitors: [], height: world.height)
+                }
+                polling.noteMovement(at: link.timestamp)
+            } else {
+                // gone altogether, coming out of one: the slide is still held, so bring the cat back here
+                if offset == nil, leftFullScreen == true, showsCat {
+                    characters.update(cat: cat?.look, visitors: [], height: world.height)
+                }
+                leftFullScreen = nil
+                isFullScreenPassing = false
+            }
             if link.timestamp - slidAt < 0.6, windows.contains(where: {
                 $0.frame.w >= world.width - 1 && $0.frame.h >= world.height - world.topInset - 1
             }) { slidingFullScreen = true }
@@ -270,7 +330,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         // shortcut: a swipe held still half-way for over 0.6 s is taken as over
         if link.timestamp - slidAt < 0.6, spaceChangedAt < slidAt {
             if slidingFullScreen, !isResting {
-                present(nil)
+                // the snow stays: its window slides out with the desktop it belongs to
                 characters.update(cat: nil, visitors: [], height: 0)
                 isResting = true
             }
@@ -283,11 +343,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
             let bounds = Rect(x: 0, y: 0, w: world.width, h: world.height)
             // nothing to show: a full-screen window, or windows covering everything snow could be seen on
             isFullScreen = WindowList.hasFullScreen(windows, screen: bounds, topInset: world.topInset)
-            if isFullScreen || Pace.isSwitching(secondsSinceSpaceChange: link.timestamp - wipedAt)
-                || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset) {
-                if !isResting { present(nil) }
+            let covered = isFullScreen
+                || WindowList.hidesAllSnow(windows, usable: usableArea(of: screen), topInset: world.topInset)
+            if covered || Pace.isSwitching(secondsSinceSpaceChange: link.timestamp - wipedAt) {
+                // a desktop just arrived at may still show what it had when we left it
+                if !isResting || covered && link.timestamp - spaceChangedAt < 1 { present(nil) }
+                if covered { coveredAt = link.timestamp }
                 isResting = true
-            } else {
+            } else if !Pace.isStillCovered(secondsSinceCovered: link.timestamp - coveredAt) {
                 // coming back from a rest is not a jolt
                 if isResting { world.settle() }
                 isResting = false
@@ -337,7 +400,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
                      on: link)
         // nobody barges into a full-screen app; over a resting screen they still pass
         let switching = Pace.isSwitching(secondsSinceSpaceChange: link.timestamp - wipedAt)
-        characters.update(cat: switching ? nil : catLook, visitors: isFullScreen || switching ? [] : visitors,
+        characters.update(cat: switching || isFullScreenPassing ? nil : catLook,
+                          visitors: isFullScreen || switching || isFullScreenPassing ? [] : visitors,
                           height: world.height)
         if isResting { return }
 
@@ -352,6 +416,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
 
     /// Draws the snow; with no world, clears the screen.
     private func present(_ world: SnowWorld?) {
+        guard let view = overlay(making: world != nil)?.contentView as? OverlayView else { return }
         view.fitDrawable()
         guard let drawable = view.metalLayer.nextDrawable(), let buffer = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
@@ -474,6 +539,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     @objc private func didUnlock() { resume("lock") }
     @objc private func didChangeSpace() {
         spaceChangedAt = CACurrentMediaTime()
+        coveredAt = -.infinity      // another desktop: its own windows decide
         polling.force()
         // on the way into a full-screen app, wipe at once; the snow itself is kept. Between desktops nothing blinks.
         guard let world, pauses.isEmpty,
@@ -490,7 +556,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     @objc private func didChangeApps() { dockCheckedAt = -.infinity }
 
     @objc private func didChangeScreen() {
-        guard world != nil, makeWorld() else { return }
-        view.fitDrawable()
+        _ = world != nil && makeWorld()
     }
 }

@@ -10,6 +10,10 @@ public enum Pace {
     /// may not show a full-screen app yet.
     public static func isSwitching(secondsSinceSpaceChange: Double) -> Bool { secondsSinceSpaceChange < 0.4 }
 
+    /// A screen that was covered stays without snow until it has been open this long. Leaving a desktop
+    /// moves its windows aside first, and snow drawn then would ride back in with it next time.
+    public static func isStillCovered(secondsSinceCovered: Double) -> Bool { secondsSinceCovered < 0.6 }
+
     /// Five minutes without keyboard, mouse or trackpad: nobody is watching.
     public static func isAway(secondsSinceInput: Double) -> Bool { secondsSinceInput >= 300 }
 }

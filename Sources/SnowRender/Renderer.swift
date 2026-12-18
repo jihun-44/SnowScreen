@@ -139,16 +139,17 @@ public final class Renderer {
     // shortcut: no multisampling; add 4x MSAA if the pile outline looks jagged on a 1x display
     private func pile(of window: SnowWindow) -> [Solid] {
         let h = window.pile.h, n = h.count
+        guard h.contains(where: { $0 >= 0.3 }) else { return [] }     // bare: skip building the outline
         // average neighbours for drawing only, so the outline has no teeth
         func at(_ c: Int) -> Float {
             (-3...3).reduce(Float(0)) { $0 + h[max(0, min(n - 1, c + $1))] } / 7
         }
-        guard n > 0 else { return [] }
         let x = window.frame.x, y = window.frame.y
         // the pile's underside follows the window's rounded corners
         func drop(_ px: Float) -> Float { window.drop(at: px - x) }
         func base(_ px: Float) -> Float { y + 1 + drop(px) }
         var top: [SIMD2<Float>] = []
+        top.reserveCapacity(n * 2 + 6)
         var start = SIMD2(x, base(x))
         var tallest: Float = 0
         for c in stride(from: 0, to: n, by: 2) {
@@ -182,7 +183,9 @@ public final class Renderer {
             let floorA = SIMD2(a.x, base(a.x)), floorB = SIMD2(b.x, base(b.x))
             let topA = vertex(a - lift, edge: 0), topB = vertex(b - lift, edge: 0)
             let lowA = vertex(floorA, edge: floorA.y - a.y + 0.5), lowB = vertex(floorB, edge: floorB.y - b.y + 0.5)
-            vertices += [topA, topB, lowB, topA, lowB, lowA]
+            // one by one: an array literal here allocates for every segment of every frame
+            vertices.append(topA); vertices.append(topB); vertices.append(lowB)
+            vertices.append(topA); vertices.append(lowB); vertices.append(lowA)
         }
         return vertices
     }

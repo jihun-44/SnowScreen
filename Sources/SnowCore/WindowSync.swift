@@ -116,6 +116,18 @@ public enum WindowList {
         return together >= 2
     }
 
+    /// How far to the side the nearest full-screen desktop stands: 0 once it is in place, more while
+    /// it slides in or out, nil when none is on screen.
+    public static func fullScreenOffset(_ windows: [WindowSnapshot], screen: Rect, topInset: Float = 0) -> Float? {
+        windows.compactMap { window -> Float? in
+            guard window.frame.w >= screen.w - 1,
+                  hasFullScreen(windows, screen: Rect(x: window.frame.x, y: screen.y, w: screen.w, h: screen.h),
+                                topInset: topInset)
+            else { return nil }
+            return window.frame.x - screen.x
+        }.min { abs($0) < abs($1) }
+    }
+
     /// Screen-wide windows that together run from the top (or just under the menu bar, as full-screen
     /// apps do on notched Macs) to the very bottom, over the Dock's place. Browsers split a full-screen
     /// window into tab bar, bookmark bar and page, so one window alone is not enough to look for.
