@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SnowCore
 
@@ -13,13 +14,11 @@ private func run(_ cat: inout Cat, _ holiday: inout Holiday, seconds: Float, cur
     }
 }
 
-@Test func theCatSitsOnTheDockAndWatchesTheCursor() {
+@Test func theCatStartsOutSitting() {
     var cat = Cat(width: 1000, seed: 1), holiday = Holiday(seed: 1)
     run(&cat, &holiday, seconds: 0.1, cursor: SIMD2(1000, ground - 30))
     #expect(cat.look.position.y + Cat.size.y / 2 == ground)
-    #expect(cat.look.eyes.x > 0 && !cat.isMoving)
-    run(&cat, &holiday, seconds: 0.1, cursor: SIMD2(0, ground - 30))
-    #expect(cat.look.eyes.x < 0)
+    #expect(!cat.isMoving)
 }
 
 @Test func nowAndThenItRunsAndRollsButMostlySits() {
@@ -31,7 +30,7 @@ private func run(_ cat: inout Cat, _ holiday: inout Holiday, seconds: Float, cur
         if cat.isMoving { moving += 1 }
         #expect(cat.look.position.x >= 0 && cat.look.position.x <= 1000)
     }
-    #expect(frames.isSuperset(of: [.sit, .blink, .crouch, .run1, .run6, .roll]))
+    #expect(frames.isSuperset(of: [.sit, .blink, .rise1, .rise8, .run1, .run8, .roll1, .roll3]))
     #expect(Float(moving) / Float(total) < 0.25)   // moving costs CPU
 }
 
@@ -66,7 +65,7 @@ private func run(_ cat: inout Cat, _ holiday: inout Holiday, seconds: Float, cur
     var cat = Cat(width: 1000, seed: 2), holiday = Holiday(seed: 2)
     var frames: [Cat.Frame] = [], xs: [Float] = []
     run(&cat, &holiday, seconds: 40) { if $0.isMoving { frames.append($0.look.frame); xs.append($0.look.position.x) } }
-    #expect(frames.first == .crouch)
+    #expect(frames.first == .rise1)
     let moved = zip(xs.dropFirst(), xs).map { abs($0 - $1) }.filter { $0 > 0 }
     #expect(moved.count > 10 && moved[0] < 2 && moved.max()! > 5)
 }
@@ -121,14 +120,92 @@ private func feet(_ cat: Cat) -> Float { cat.look.position.y + Cat.size.y / 2 }
     #expect(kicks > 10)
 }
 
-@Test func itSwipesAtACursorThatComesClose() {
+/// A sitting cat, and a spot just up and to the left of it that a cursor can come to.
+private func sittingCat() -> (Cat, Holiday, SIMD2<Float>) {
     var cat = Cat(width: 1000, seed: 1), holiday = Holiday(seed: 1)
     run(&cat, &holiday, seconds: 2)
-    let near = cat.look.position + SIMD2(-30, -20)
-    run(&cat, &holiday, seconds: 0.2, cursor: near)
-    #expect(cat.look.frame == .swipe && cat.look.facing == -1)
-    run(&cat, &holiday, seconds: 3, cursor: near)
-    #expect(cat.look.frame != .swipe)        // once, not for as long as the cursor stays
+    return (cat, holiday, cat.look.position + SIMD2(-70, -60))
+}
+
+private let hanging = Set(Cat.Frame.allCases.filter { $0.rawValue.hasPrefix("swing") } + [.hang3])
+
+private func pawTip(_ look: Cat.Look) -> SIMD2<Float> {
+    let p = Cat.paw(look.frame) * SIMD2(look.facing, 1), s = sin(look.angle), c = cos(look.angle)
+    return look.position + SIMD2(p.x * c - p.y * s, p.x * s + p.y * c)
+}
+
+@Test func itLeapsAtACursorThatComesCloseAndHangsFromIt() {
+    var (cat, holiday, near) = sittingCat()
+    var frames: [Cat.Frame] = []
+    run(&cat, &holiday, seconds: 2, cursor: near) { if frames.last != $0.look.frame { frames.append($0.look.frame) } }
+    #expect(frames.contains(.ready2) && frames.contains(.soar) && hanging.contains(frames.last!))
+    let off = pawTip(cat.look) - near
+    #expect(abs(off.x) < 1 && abs(off.y) < 1 && cat.isMoving)
+}
+
+@Test func theHangingCatFollowsTheCursorSwinging() {
+    var (cat, holiday, cursor) = sittingCat()
+    run(&cat, &holiday, seconds: 1.5, cursor: cursor)
+    for _ in 0..<30 {
+        cursor.x += 6
+        run(&cat, &holiday, seconds: 1 / 30, cursor: cursor)
+    }
+    let off = pawTip(cat.look) - cursor
+    #expect(hanging.contains(cat.look.frame) && abs(off.x) < 1 && abs(off.y) < 1)
+    #expect([.swing2, .swing3].contains(cat.look.frame))       // the legs trail behind
+    var angles: [Float] = []
+    run(&cat, &holiday, seconds: 2, cursor: cursor) { angles.append($0.look.angle) }
+    #expect(cat.look.frame == .swing1)                        // left be, it sways a little, step by step
+    #expect(zip(angles.suffix(30), angles.suffix(29)).allSatisfy { abs($0 - $1) < 0.02 })
+    #expect(angles.suffix(45).max()! - angles.suffix(45).min()! > 0.1)
+}
+
+@Test func hardShakingGetsItOffButOneFlickDoesNot() {
+    var (cat, holiday, near) = sittingCat()
+    run(&cat, &holiday, seconds: 1.5, cursor: near)
+    run(&cat, &holiday, seconds: 1, cursor: near + SIMD2(-200, 0))
+    #expect(hanging.contains(cat.look.frame))
+    var frames: Set<Cat.Frame> = [], last = cat.look.position.y
+    for i in 0..<75 {          // half a second of shaking, then left be
+        let x: Float = i < 15 && i % 2 == 1 ? -200 : 0
+        run(&cat, &holiday, seconds: 1 / 30, cursor: near + SIMD2(x, 0)) {
+            frames.insert($0.look.frame)
+            #expect($0.look.position.y - last < 30)    // falls, not teleports
+            last = $0.look.position.y
+        }
+    }
+    #expect(frames.isSuperset(of: [.fall, .swipe]))
+    #expect(feet(cat) == ground && cat.look.angle == 0)
+}
+
+@Test func itLetsGoInTimeAndDoesNotPesterAgain() {
+    var (cat, holiday, near) = sittingCat()
+    run(&cat, &holiday, seconds: 18, cursor: near)
+    #expect(!hanging.contains(cat.look.frame) && feet(cat) == ground)
+    run(&cat, &holiday, seconds: 2)                          // the cursor goes and comes back too soon
+    run(&cat, &holiday, seconds: 1, cursor: near) { #expect(!hanging.contains($0.look.frame)) }
+}
+
+@Test func itCannotReachHighNorLeapWhileResting() {
+    var (cat, holiday, near) = sittingCat()
+    run(&cat, &holiday, seconds: 1, cursor: near + SIMD2(0, -200)) { #expect([.sit, .half, .blink, .lookUp, .lookLeft, .lookRight].contains($0.look.frame)) }
+    for _ in 0..<30 {
+        cat.step(dt: 0.2, width: 1000, ground: ground, cursor: near, holiday: &holiday, calm: true)
+        #expect(![.ready2, .soar, .swing1].contains(cat.look.frame))
+    }
+    (cat, holiday, near) = sittingCat()
+    run(&cat, &holiday, seconds: 1.5, cursor: near)
+    for i in 1...40 { run(&cat, &holiday, seconds: 1 / 30, cursor: near - SIMD2(0, Float(i) * 15)) }
+    #expect(!hanging.contains(cat.look.frame))                // dragged too high, it drops off
+}
+
+@Test func strokingItMakesItRoll() {
+    var (cat, holiday, _) = sittingCat()
+    let belly = cat.look.position
+    for i in 0..<60 {
+        run(&cat, &holiday, seconds: 1 / 30, cursor: belly + SIMD2(Float(abs(i % 16 - 8)) * 4 - 16, 0))
+    }
+    #expect(cat.look.frame.rawValue.hasPrefix("roll"))
 }
 
 @Test func itCreepsUpOnTheSnowman() {
@@ -146,5 +223,85 @@ private func feet(_ cat: Cat) -> Float { cat.look.position.y + Cat.size.y / 2 }
         cat.step(dt: 1 / 30, width: 1000, ground: ground, cursor: far, holiday: &holiday)
         if frames.last != cat.look.frame { frames.append(cat.look.frame) }
     }
-    #expect(frames.starts(with: [.ready, .leap, .fly, .land]))
+    #expect(frames.starts(with: [.ready, .ready2, .leap, .soar, .fly, .drop, .land, .land2]))
+}
+
+@Test func itsLegsKeepPaceWithTheGround() {
+    var cat = Cat(width: 1000, seed: 2), holiday = Holiday(seed: 2)
+    var held: [(frame: Cat.Frame, moved: Float)] = [], last: Float = 0
+    run(&cat, &holiday, seconds: 170) { cat in
+        let moved = abs(cat.look.position.x - last)
+        last = cat.look.position.x
+        if held.last?.frame == cat.look.frame { held[held.count - 1].moved += moved }
+        else { held.append((cat.look.frame, moved)) }
+    }
+    let isRun = { (frame: Cat.Frame) in frame.rawValue.hasPrefix("run") }
+    // a picture between two other running pictures, at any speed, covers the same ground
+    let inner = held.indices.dropFirst().dropLast().filter {
+        isRun(held[$0 - 1].frame) && isRun(held[$0].frame) && isRun(held[$0 + 1].frame)
+    }
+    #expect(inner.count > 10)
+    for i in inner { #expect(held[i].moved > 5 && held[i].moved < 17.1) }
+}
+
+@Test func itNeverChangesSpeedAllAtOnce() {
+    var cat = Cat(width: 1000, seed: 3), holiday = Holiday(seed: 3)
+    run(&cat, &holiday, seconds: 0.1)
+    var last = cat.look.position.x, speed: Float = 0, worst: Float = 0, shook = 0
+    run(&cat, &holiday, seconds: 400) { cat in
+        let moved = abs(cat.look.position.x - last)     // pt per step
+        shook = cat.look.frame == .shake ? 2 : shook - 1     // it shivers on purpose
+        if shook <= 0 { worst = max(worst, abs(moved - speed)) }
+        (last, speed) = (cat.look.position.x, moved)
+    }
+    #expect(worst < 2.1)
+}
+
+@Test func afterARunItSitsDownTheWayItGotUp() {
+    var cat = Cat(width: 1000, seed: 2), holiday = Holiday(seed: 2)
+    var frames: [Cat.Frame] = []
+    run(&cat, &holiday, seconds: 60) { if frames.last != $0.look.frame { frames.append($0.look.frame) } }
+    let ran = frames.firstIndex { $0.rawValue.hasPrefix("run") }!
+    let after = frames[ran...].drop { $0.rawValue.hasPrefix("run") }
+    #expect(after.first == .rise8 && after.prefix(8).contains(.rise1))
+}
+
+@Test func theSwayNeverSnapsAsADragDiesAway() {
+    var (cat, holiday, cursor) = sittingCat()
+    run(&cat, &holiday, seconds: 1.5, cursor: cursor)
+    var last = cat.look.angle, steps: [Float] = [], frames: [Cat.Frame] = []
+    for i in 0..<120 {
+        if i < 30 { cursor.x += 6 }
+        run(&cat, &holiday, seconds: 1 / 30, cursor: cursor)
+        steps.append(abs(cat.look.angle - last))
+        last = cat.look.angle
+        if frames.last != cat.look.frame { frames.append(cat.look.frame) }
+    }
+    #expect(steps.max()! < 0.05)
+    #expect(frames.count <= 8)       // no picture flickering to and fro
+}
+
+@Test func itRunsOnFromADockJumpAndGivesAtLandingAndDigging() {
+    var ran = 0, landed: Float = 0, dug: Float = 0
+    for seed: UInt64 in 1...6 {
+        var cat = Cat(width: 1000, seed: seed), holiday = Holiday(seed: seed)
+        var jumped = false, x: Float = 0, after = 0
+        for _ in 0..<(170 * 30) {
+            cat.step(dt: 1 / 30, width: 1000, ground: ground, perch: perch, cursor: far, holiday: &holiday)
+            let frame = cat.look.frame
+            if frame == .land || frame == .land2 { jumped = true; landed = max(landed, cat.look.squash) }
+            else if jumped, String(describing: frame).hasPrefix("run") {
+                after += 1
+                if after == 2 {       // the first only turns from landing to running
+                    if abs(cat.look.position.x - x) > 3 { ran += 1 }
+                    (jumped, after) = (false, 0)
+                }
+            } else if frame == .dig { dug = max(dug, cat.look.squash) }
+            else { (jumped, after) = (false, 0) }
+            x = cat.look.position.x
+        }
+    }
+    #expect(ran > 0)
+    #expect(landed > 0.05)
+    #expect(dug > 0.03)
 }
