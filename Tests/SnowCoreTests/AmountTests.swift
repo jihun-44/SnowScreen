@@ -11,19 +11,19 @@ private func run(_ world: inout SnowWorld, seconds: Int) {
     let counts = SnowAmount.allCases.map {
         airborne(SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1, amount: $0))
     }
-    #expect(counts == [250, 600, 1500])
+    #expect(counts == [180, 420, 1050])
 }
 
 @Test func turningItDownShowsAtOnce() {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1, amount: .heavy)
     world.amount = .light
-    #expect(airborne(world) == 250)
+    #expect(airborne(world) == 180)
 }
 
 @Test func turningItUpFillsFromTheTop() {
     var world = SnowWorld(width: 1000, height: 800, topInset: 0, seed: 1, amount: .light)
     world.amount = .heavy
-    #expect(airborne(world) == 250)          // nothing pops up in mid-air
+    #expect(airborne(world) == 180)          // nothing pops up in mid-air
     run(&world, seconds: 60)
-    #expect((900...1500).contains(airborne(world)), "\(airborne(world))")
+    #expect((630...1050).contains(airborne(world)), "\(airborne(world))")
 }

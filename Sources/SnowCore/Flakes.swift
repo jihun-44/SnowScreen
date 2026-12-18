@@ -120,8 +120,7 @@ extension SnowWorld {
             f.position.y = window.frame.y - top - 1
             return true
         }
-        // fresh snow settles at half speed; snow that already lay somewhere keeps all of itself
-        if f.isLoose || rng.unit() < 0.5 { windows[i].pile.deposit(column: c) }
+        windows[i].pile.deposit(column: c)
         return false
     }
 

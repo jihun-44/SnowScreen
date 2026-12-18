@@ -177,7 +177,7 @@ extension SnowWindow {
     /// Any movement at all lets a little go: the cap lags behind, and the rims crumble.
     mutating func creep(dx: Float, distance: Float) {
         guard distance > 0 else { return }
-        let n = pile.h.count, part = min(0.5, distance * 0.0008)
+        let n = pile.h.count, part = min(0.5, distance * 0.0005)
         slideOffset -= dx * 0.17 / Pile.column   // the cap visibly trails the window
         let lean = dx / distance                 // 1 all rightwards, -1 all leftwards
         for d in 0..<min(24, n) {

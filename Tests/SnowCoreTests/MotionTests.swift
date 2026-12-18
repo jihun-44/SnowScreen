@@ -49,12 +49,12 @@ private func lostAfterDrag(speed: Float, seconds: Float) -> Float {
 }
 
 @Test func fastDragShedsMore() {
-    let lost = lostAfterDrag(speed: 900, seconds: 0.35)
-    #expect((0.25...0.50).contains(lost), "lost \(lost)")
+    let lost = lostAfterDrag(speed: 1400, seconds: 0.35)
+    #expect((0.45...0.75).contains(lost), "lost \(lost)")
 }
 
 @Test func aYankDropsItAll() {
-    for speed: Float in [1500, -1500] {
+    for speed: Float in [2000, -2000] {
         let lost = lostAfterDrag(speed: speed, seconds: 0.2)
         #expect(lost >= 0.9, "lost \(lost) at \(speed)")
     }
@@ -79,8 +79,8 @@ private func lostAfterLift(speed: Float) -> Float {
 
 // Going up, snow that lags shows inside the window, so it lets go sooner than sideways.
 @Test func liftingAWindowQuicklyDropsItsSnow() {
-    #expect(lostAfterLift(speed: 800) >= 0.9)
-    #expect(lostAfterLift(speed: 400) < 0.4)
+    #expect(lostAfterLift(speed: 1100) >= 0.9)
+    #expect(lostAfterLift(speed: 700) < 0.4)
 }
 
 @Test func theSideLeftBehindShedsTheMost() {
@@ -133,7 +133,7 @@ private func lostAfterLift(speed: Float) -> Float {
     grain.position = SIMD2(300, 399)
     world.flakes = [grain]
     for _ in 0..<6 {
-        window.frame.x += 1500 * dt
+        window.frame.x += 2000 * dt
         world.sync([window])
         world.step(dt: dt)
     }

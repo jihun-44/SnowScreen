@@ -10,6 +10,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var device: MTLDevice!
     private var queue: MTLCommandQueue!
     private var renderer: Renderer!
+    private var characters: Characters!
     private var window: NSWindow!
     private var view: OverlayView!
     private var statusItem: NSStatusItem!
@@ -24,8 +25,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var isResting = false
     private var spaceChangedAt = -Double.infinity
     private var polling = WindowPolling()
-    private var amount = UserDefaults.standard.string(forKey: "amount").flatMap(SnowAmount.init) ?? .normal
-    private var amountItems: [NSMenuItem] = []
+    private var dock: WindowSnapshot?
+    private var dockCheckedAt = -Double.infinity
     private var pilesSnow = UserDefaults.standard.object(forKey: "pilesSnow") as? Bool ?? true
     private let lowPowerItem = NSMenuItem(title: "저전력 모드라 쉬는 중", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "맥 켤 때 자동 실행", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
@@ -36,9 +37,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     private var showsHoliday = UserDefaults.standard.object(forKey: "holiday") as? Bool ?? true
     private let holidayItem = NSMenuItem(title: "크리스마스 장식", action: #selector(toggleHoliday), keyEquivalent: "")
     private var holiday = Holiday(seed: UInt64.random(in: .min ... .max))
+    private var showsCat = UserDefaults.standard.object(forKey: "cat") as? Bool ?? true
+    private let catItem = NSMenuItem(title: "고양이", action: #selector(toggleCat), keyEquivalent: "")
+    private var cat: Cat?
     private var isFullScreen = false
     private var isAway = false
-    private var showsVisitors = false      // visitors are on the resting screen and must be wiped after
     private let pileItem = NSMenuItem(title: "창에 눈 쌓기", action: #selector(togglePiling), keyEquivalent: "")
 
     /// The primary display: CoreGraphics window coordinates start at its top-left corner.
@@ -46,13 +49,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let renderer = try? Renderer(device: device, pixelFormat: .bgra8Unorm)
+              let renderer = try? Renderer(device: device, pixelFormat: .bgra8Unorm),
+              let art = Bundle.main.resourceURL?.appending(path: "art"),
+              let characters = try? Characters(art: art)
         else {
             NSLog("SnowScreen: Metal is not available")
             NSApp.terminate(nil)
             return
         }
-        (self.device, self.queue, self.renderer) = (device, queue, renderer)
+        (self.device, self.queue, self.renderer, self.characters) = (device, queue, renderer, characters)
         makeWindow()
         makeMenu()
         observe()
@@ -72,6 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         window.isReleasedWhenClosed = false
         view = OverlayView(device: device)
         window.contentView = view
+        view.layer?.addSublayer(characters.layer)
     }
 
     private func makeMenu() {
@@ -86,13 +92,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
             item.target = self
             menu.addItem(item)
         }
-        menu.addItem(makeAmountItem())
         pileItem.target = self
         pileItem.state = pilesSnow ? .on : .off
         menu.addItem(pileItem)
         holidayItem.target = self
         holidayItem.state = showsHoliday ? .on : .off
         menu.addItem(holidayItem)
+        catItem.target = self
+        catItem.state = showsCat ? .on : .off
+        menu.addItem(catItem)
         loginItem.target = self
         menu.addItem(loginItem)
         menu.delegate = self
@@ -105,21 +113,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         statusItem.menu = menu
     }
 
-    private func makeAmountItem() -> NSMenuItem {
-        let submenu = NSMenu()
-        amountItems = zip(SnowAmount.allCases, ["적게", "보통", "많이"]).map { choice, title in
-            let item = NSMenuItem(title: title, action: #selector(chooseAmount), keyEquivalent: "")
-            item.target = self
-            item.representedObject = choice.rawValue
-            item.state = choice == amount ? .on : .off
-            submenu.addItem(item)
-            return item
-        }
-        let item = NSMenuItem(title: "눈 양", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        return item
-    }
-
     private func observe() {
         let workspace = NSWorkspace.shared.notificationCenter
         let events: [(NotificationCenter, Notification.Name, Selector)] = [
@@ -128,6 +121,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
             (workspace, NSWorkspace.screensDidSleepNotification, #selector(screensDidSleep)),
             (workspace, NSWorkspace.screensDidWakeNotification, #selector(screensDidWake)),
             (workspace, NSWorkspace.activeSpaceDidChangeNotification, #selector(didChangeSpace)),
+            (workspace, NSWorkspace.didLaunchApplicationNotification, #selector(didChangeApps)),
+            (workspace, NSWorkspace.didTerminateApplicationNotification, #selector(didChangeApps)),
             (.default, NSApplication.didChangeScreenParametersNotification, #selector(didChangeScreen)),
         ]
         for (center, name, selector) in events {
@@ -185,12 +180,35 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         window.setFrame(screen.frame, display: false)
         world = SnowWorld(width: Float(screen.frame.width), height: Float(screen.frame.height),
                           topInset: Float(screen.frame.maxY - screen.visibleFrame.maxY),
-                          seed: UInt64.random(in: .min ... .max), amount: amount)
+                          seed: UInt64.random(in: .min ... .max), amount: .normal)
         world?.pilesSnow = pilesSnow
+        cat = Cat(width: Float(screen.frame.width), seed: UInt64.random(in: .min ... .max))
         lastTime = nil
         lastCursor = nil
         polling.force()
         return true
+    }
+
+    private func dockSurface(of screen: NSScreen) -> WindowSnapshot? {
+        guard let settings = UserDefaults(suiteName: "com.apple.dock") else { return nil }
+        func ids(_ key: String) -> [String] {
+            (settings.array(forKey: key) as? [[String: Any]] ?? []).map {
+                ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String ?? ""
+            }
+        }
+        let pinned = ids("persistent-apps"), others = ids("persistent-others")
+        let recents = settings.object(forKey: "show-recents") as? Bool ?? true ? ids("recent-apps") : []
+        let extra = NSWorkspace.shared.runningApplications.filter {
+            guard $0.activationPolicy == .regular, let id = $0.bundleIdentifier else { return false }
+            return id != "com.apple.finder" && !pinned.contains(id) && !recents.contains(id)
+        }
+        return Dock.surface(
+            screen: SIMD2(Float(screen.frame.width), Float(screen.frame.height)),
+            reserved: Float(screen.visibleFrame.minY - screen.frame.minY),
+            tile: Float(settings.object(forKey: "tilesize") as? Double ?? 48),
+            // Finder and the Trash are always there
+            tiles: 2 + pinned.count + extra.count + recents.count + others.count,
+            separators: recents.isEmpty ? 1 : 2)
     }
 
     /// The screen without the menu bar and the Dock, in the snow's top-left coordinates.
@@ -205,7 +223,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         let anyInput = CGEventType(rawValue: ~0)!
         if Pace.isAway(secondsSinceInput: CGEventSource.secondsSinceLastEventType(.combinedSessionState,
                                                                                  eventType: anyInput)) {
-            if !isAway { present(nil) }
+            if !isAway {
+                present(nil)
+                characters.update(cat: nil, visitors: [], height: 0)
+            }
             isAway = true
             setFrameRate(5, on: link)     // just often enough to notice the return
             return
@@ -238,46 +259,63 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
                 isResting = false
                 if elapsed > 0.5 { world.settle() }   // nor is a gap: a hidden view, a stall
                 // the window list may change a moment before or after the desktop-switch notice
-                if world.sync(windows, spaceChanged: link.timestamp - spaceChangedAt < 1,
+                // the Dock stands in front of every window; it has no say in whether the snow rests
+                if link.timestamp - dockCheckedAt > 30 {   // asking about every app is not cheap
+                    dockCheckedAt = link.timestamp
+                    dock = dockSurface(of: screen)
+                }
+                // the floor last, so the Dock does not wipe the snow lying under it
+                let floor = Dock.floor(screen: SIMD2(world.width, world.height))
+                if world.sync(windows + (dock.map { [$0] } ?? []) + [floor], spaceChanged: link.timestamp - spaceChangedAt < 1,
                               afterGap: polling.isStale) {
                     polling.noteMovement(at: link.timestamp)
                 }
             }
         }
         let frameTime = Pace.step(elapsed: elapsed)
-        let ground = usableArea(of: screen).y + usableArea(of: screen).h
+        let ground = world.height - 2            // the floor under the Dock
+        let perch = dock?.frame
         if showsHoliday, !isFullScreen {
-            holiday.step(dt: frameTime, width: world.width, height: world.height, ground: ground)
+            holiday.step(dt: frameTime, width: world.width, height: world.height, ground: ground, perch: perch)
         }
-        let visitors = showsHoliday ? holiday.visitors : []
-        // resting with nobody passing by: wake only as often as the window list is read
-        setFrameRate(isResting && visitors.isEmpty ? 5 : Pace.framesPerSecond(quick: polling.isQuick(at: link.timestamp)),
-                     on: link)
-        if isResting {
-            // the snow rests behind covering windows, but visitors pass in front of them
-            if isFullScreen {
-                if showsVisitors { present(nil) }      // nobody barges into a full-screen app
-                showsVisitors = false
-            } else if !visitors.isEmpty || showsVisitors {
-                present(nil, visitors: visitors)
-                showsVisitors = !visitors.isEmpty
-            }
-            return
-        }
-
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screen.frame.minX), Float(screen.frame.maxY - mouse.y))
+        var catLook: Cat.Look?
+        if showsCat, !isFullScreen, var pet = cat {
+            // real time, not the capped step: at 5 fps it would otherwise live in slow motion
+            var none = Holiday(seed: 0)
+            if showsHoliday {
+                pet.step(dt: Float(min(elapsed, 0.25)), width: world.width, ground: ground, perch: perch,
+                         cursor: cursor, holiday: &holiday, calm: isResting)
+            } else {
+                pet.step(dt: Float(min(elapsed, 0.25)), width: world.width, ground: ground, perch: perch,
+                         cursor: cursor, holiday: &none, calm: isResting)
+            }
+            cat = pet
+            catLook = pet.look
+            // what it stirs up flies off the pile it stands in
+            if !isResting, let kick = pet.kick { world.sweep(at: kick, dx: pet.look.facing * 3) }
+        }
+        let catMoves = catLook != nil && cat?.isMoving == true
+        let visitors = showsHoliday ? holiday.visitors : []
+        // resting with nobody passing by: wake only as often as the window list is read
+        setFrameRate(isResting && visitors.isEmpty && !catMoves ? 5 : Pace.framesPerSecond(quick: polling.isQuick(at: link.timestamp)),
+                     on: link)
+        // nobody barges into a full-screen app; over a resting screen they still pass
+        characters.update(cat: catLook, visitors: isFullScreen ? [] : visitors, height: world.height)
+        if isResting { return }
+
         if NSEvent.modifierFlags.contains(.option), let last = lastCursor, last != cursor {
             world.sweep(at: cursor, dx: cursor.x - last.x)
         }
         lastCursor = cursor
 
         world.step(dt: frameTime)
-        present(world, visitors: visitors)
+        present(world)
     }
 
-    /// Draws the world and any visitors; with neither, clears the screen.
-    private func present(_ world: SnowWorld?, visitors: [Holiday.Visitor] = []) {
+    /// Draws the snow; with no world, clears the screen.
+    private func present(_ world: SnowWorld?) {
         view.fitDrawable()
         guard let drawable = view.metalLayer.nextDrawable(), let buffer = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
@@ -285,7 +323,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        renderer.draw(world, visitors: visitors, pass: pass, commandBuffer: buffer,
+        renderer.draw(world, pass: pass, commandBuffer: buffer,
                       viewSize: SIMD2(Float(view.bounds.width), Float(view.bounds.height)))
         buffer.present(drawable)
         buffer.commit()
@@ -306,7 +344,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         holidayItem.state = showsHoliday ? .on : .off
         UserDefaults.standard.set(showsHoliday, forKey: "holiday")
         if showsHoliday { holiday = Holiday(seed: UInt64.random(in: .min ... .max)) }
-        if !showsHoliday, isResting { present(nil) }
+    }
+
+    @objc private func toggleCat() {
+        showsCat.toggle()
+        UserDefaults.standard.set(showsCat, forKey: "cat")
+        catItem.state = showsCat ? .on : .off
     }
 
     @objc private func togglePiling() {
@@ -314,14 +357,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         pileItem.state = pilesSnow ? .on : .off
         world?.pilesSnow = pilesSnow
         UserDefaults.standard.set(pilesSnow, forKey: "pilesSnow")
-    }
-
-    @objc private func chooseAmount(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let choice = SnowAmount(rawValue: raw) else { return }
-        amount = choice
-        world?.amount = choice
-        UserDefaults.standard.set(raw, forKey: "amount")
-        for item in amountItems { item.state = item === sender ? .on : .off }
     }
 
     // MARK: launch at login
@@ -379,7 +414,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
     // MARK: system events
 
     private func pause(_ reason: String) {
-        if pauses.isEmpty, world != nil { present(nil) }
+        if pauses.isEmpty, world != nil {
+            present(nil)
+            characters.update(cat: nil, visitors: [], height: 0)
+        }
         pauses.insert(reason)
         link?.isPaused = true
     }
@@ -402,6 +440,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, @pre
         spaceChangedAt = CACurrentMediaTime()
         polling.force()
     }
+
+    /// An app came or went, so the Dock may have changed its width.
+    @objc private func didChangeApps() { dockCheckedAt = -.infinity }
 
     @objc private func didChangeScreen() {
         guard world != nil, makeWorld() else { return }

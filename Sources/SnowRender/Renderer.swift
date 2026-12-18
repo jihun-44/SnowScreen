@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 import SnowCore
 
@@ -34,7 +35,7 @@ public final class Renderer {
     private let device: MTLDevice
     private let atlas: MTLTexture
     private let spritePipeline, solidPipeline, erasePipeline, picturePipeline: MTLRenderPipelineState
-    private let sleigh, snowman, truck: MTLTexture
+    private let truck: MTLTexture
 
     public init(device: MTLDevice, pixelFormat: MTLPixelFormat) throws {
         self.device = device
@@ -59,21 +60,18 @@ public final class Renderer {
         solidPipeline = try pipeline("solid", source: .one)
         erasePipeline = try pipeline("erase", source: .zero)   // only takes away what is behind
         picturePipeline = try pipeline("picture", source: .one)
-        sleigh = try VisitorArt.make(device: device, kind: .sleigh)
-        snowman = try VisitorArt.make(device: device, kind: .snowman)
         truck = try VisitorArt.plow(device: device)
     }
 
-    /// `viewSize` is in points. Visitors pass in front of everything; `world` is nil while the snow rests.
-    public func draw(_ world: SnowWorld?, visitors: [Holiday.Visitor] = [], pass: MTLRenderPassDescriptor,
-                     commandBuffer: MTLCommandBuffer, viewSize: SIMD2<Float>) {
+    /// `viewSize` is in points. `world` is nil to clear the screen.
+    public func draw(_ world: SnowWorld?, pass: MTLRenderPassDescriptor, commandBuffer: MTLCommandBuffer,
+                     viewSize: SIMD2<Float>) {
         guard takeArena(for: commandBuffer),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
         var view = viewSize
         encoder.setVertexBytes(&view, length: MemoryLayout.size(ofValue: view), index: 1)
         encoder.setFragmentTexture(atlas, index: 0)
-        defer { draw(visitors, with: encoder) }
         guard let world else { return }
 
         var behind: [Sprite] = []
@@ -92,17 +90,6 @@ public final class Renderer {
             draw(pile(of: window), with: encoder)
             draw(riding[window.id] ?? [], with: encoder)
             if let plow = window.plow { draw(plow, on: window, with: encoder) }
-        }
-    }
-
-    private func draw(_ visitors: [Holiday.Visitor], with encoder: MTLRenderCommandEncoder) {
-        for visitor in visitors {
-            var picture = Picture(center: visitor.position, size: visitor.size, angle: visitor.tilt,
-                                  facing: visitor.facing)
-            encoder.setRenderPipelineState(picturePipeline)
-            encoder.setFragmentTexture(visitor.kind == .sleigh ? sleigh : snowman, index: 1)
-            encoder.setVertexBytes(&picture, length: MemoryLayout<Picture>.stride, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
     }
 
