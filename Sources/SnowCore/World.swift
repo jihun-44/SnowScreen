@@ -16,6 +16,9 @@ enum Snow {
     // sooner, because the screen shows snow about 25 ms late and lagging snow then sits inside the window
     static let letGo: Float = 1600
     static let letGoUp: Float = 850
+    // snow leaves a lifted window at this share of its speed, at most this fast, pt/s
+    static let toss: Float = 0.8
+    static let maxToss: Float = 750
 }
 
 /// How much snow is in the air, in flakes per point of screen width.
@@ -101,6 +104,7 @@ public struct SnowWorld: Sendable {
     public internal(set) var windows: [SnowWindow] = []   // back → front
     public internal(set) var flakes: [Flake] = []
     public internal(set) var lumps: [Lump] = []
+    public internal(set) var thrownPlow: ThrownPlow?
     public internal(set) var time: Float = 0
     public var spawnsSnow = true
     public var plows = true
@@ -131,6 +135,7 @@ public struct SnowWorld: Sendable {
         blowAway(dt: dt)
         spawn(dt: dt)
         dropLumps(dt: dt)
+        dropPlow(dt: dt)
         moveFlakes(dt: dt)
         for i in windows.indices { windows[i].previous = SIMD2(windows[i].frame.x, windows[i].frame.y) }
     }
@@ -140,6 +145,7 @@ public struct SnowWorld: Sendable {
         for i in stash.indices { stash[i].clearSnow() }
         for i in closing.indices { closing[i].window.clearSnow() }
         lumps = []
+        thrownPlow = nil
         flakes.removeAll { $0.ride != nil }
     }
 

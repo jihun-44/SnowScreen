@@ -21,6 +21,14 @@ extension SnowWindow {
     }
 }
 
+/// The plow after a lifted window has tossed it: it tumbles, falls and is gone.
+public struct ThrownPlow: Sendable {
+    public internal(set) var position: SIMD2<Float>   // its middle
+    var velocity: SIMD2<Float>
+    public internal(set) var angle: Float
+    public let direction: Float
+}
+
 extension WindowSnapshot {
     /// A strip along the bottom of the screen that collects snow, for the iPad, which has no windows.
     /// It reaches past both sides, so its rounded corners (and the plow's way in and out) are off screen.
@@ -70,6 +78,23 @@ extension SnowWorld {
         } else {
             windows[i].plow = plow
         }
+    }
+
+    mutating func throwPlow(window i: Int, velocity: SIMD2<Float>) {
+        let window = windows[i]
+        guard let plow = window.plow else { return }
+        let position = SIMD2(window.frame.x + plow.at, window.frame.y + window.drop(at: plow.at) - 14)
+        thrownPlow = ThrownPlow(position: position,
+                                velocity: SIMD2(velocity.x + plow.direction * 70, velocity.y),
+                                angle: 0, direction: plow.direction)
+    }
+
+    mutating func dropPlow(dt: Float) {
+        guard var plow = thrownPlow else { return }
+        plow.velocity.y += Snow.gravity * dt
+        plow.position += plow.velocity * dt
+        plow.angle += plow.direction * 5 * dt
+        thrownPlow = plow.position.y < height + 30 ? plow : nil
     }
 
     private func needsPlow(window i: Int) -> Bool {
