@@ -1,17 +1,18 @@
 // Cuts green-screen sheets into the app's pictures (feet at the bottom of each canvas).
-//   swift scripts/slice-art.swift cat=<8 actions> hang=<5 hanging> [run=, walk=, idle=, stand=, jump=, roll=, swing=<8 frames each>] [snowman=<sheet>]
+//   swift scripts/slice-art.swift [hang=<5 hanging>] [act=, peek=, run=, walk=, idle=, stand=, jump=, roll=, swing=<8 frames each>] [snowman=<sheet>]
 // Only the sheets named are cut again.
 import AppKit
 
 // Which pose of which sheet each of the cat's pictures is, until every motion has drawings of its own.
 // Sheets run left to right, top to bottom.
-let actions: [String?] = [nil, nil, nil, nil, nil, "paw", "dig", "shake"]     // the rest have sheets of their own
+let acts = ["dig", "dig2", "paw2", "paw", "shake", "shake2", "fall", "fall2"]
+let peeks = ["peek", "peek2", "peek3", "peek4", "play", "play2", "play3", "play4"]   // the last four with a snowball
 let jumps = ["ready", "ready2", "leap", "soar", "fly", "drop", "land", "land2"]
 let idle: [String?] = ["sit", "half", "blink", nil, "lookLeft", "lookRight", "lookUp", "tilt"]
 let runs = (1...8).map { "run\($0)" }
 let walks: [String?] = [nil] + (1...7).map { "walk\($0)" }     // the sheet's first cat is lying down
 let rises = (1...8).map { "rise\($0)" }, rolls = (1...8).map { "roll\($0)" }
-let hanging: [String?] = [nil, nil, "hang3", "fall", "pet"]
+let hanging: [String?] = [nil, nil, "hang3", nil, "pet"]
 let swings: [String?] = ["swing1", "swing2", "swing3", nil, nil, "swing6", "swing7", nil]
 let hangingCopies = ["pet": ["swipe"]]
 
@@ -228,12 +229,16 @@ let given = Dictionary(uniqueKeysWithValues: CommandLine.arguments.dropFirst().m
     return (parts[0], parts[1])
 })
 try! FileManager.default.createDirectory(atPath: "Resources/art", withIntermediateDirectories: true)
-if let path = given["cat"] {
-    sheet(path, actions, scale: 0.5, watermark: (1180...1260, 595...690), copies: ["paw": ["play"]], centred: true)
+// drawn without a sticker border, so nothing is peeled: it would eat the snow
+if let path = given["act"] {
+    sheet(path, acts.map { $0 }, scale: 0.5, depth: 0, watermark: (1180...1260, 595...690), centred: true)
+}
+if let path = given["peek"] {
+    sheet(path, peeks.map { $0 }, scale: 0.5, depth: 0, watermark: (1180...1260, 595...690),
+          leftAligned: ["peek", "peek2", "peek3", "peek4"])
 }
 if let path = given["jump"] {
-    sheet(path, jumps.map { $0 }, scale: 0.54, watermark: (1180...1260, 595...690),
-          copies: ["ready": ["peek", "peek2"]], leftAligned: ["peek", "peek2"])
+    sheet(path, jumps.map { $0 }, scale: 0.54, watermark: (1180...1260, 595...690))
 }
 if let path = given["idle"] { sheet(path, idle, scale: 0.42, watermark: (1180...1260, 595...690), centred: true) }
 if let path = given["stand"] { sheet(path, rises.map { $0 }, scale: 0.42, watermark: (1180...1260, 595...690), centred: true) }

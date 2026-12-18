@@ -116,7 +116,7 @@ private func feet(_ cat: Cat) -> Float { cat.look.position.y + Cat.size.y / 2 }
             }
         }
     }
-    #expect(frames.isSuperset(of: [.peek, .peek2, .paw, .dig, .shake]))
+    #expect(frames.isSuperset(of: [.peek, .peek2, .peek3, .peek4, .paw, .paw2, .dig, .dig2, .shake, .shake2]))
     #expect(kicks > 10)
 }
 
@@ -174,7 +174,7 @@ private func pawTip(_ look: Cat.Look) -> SIMD2<Float> {
             last = $0.look.position.y
         }
     }
-    #expect(frames.isSuperset(of: [.fall, .swipe]))
+    #expect(frames.isSuperset(of: [.fall2, .swipe]))   // it hangs low: its legs are out at once
     #expect(feet(cat) == ground && cat.look.angle == 0)
 }
 
@@ -250,7 +250,7 @@ private func pawTip(_ look: Cat.Look) -> SIMD2<Float> {
     var last = cat.look.position.x, speed: Float = 0, worst: Float = 0, shook = 0
     run(&cat, &holiday, seconds: 400) { cat in
         let moved = abs(cat.look.position.x - last)     // pt per step
-        shook = cat.look.frame == .shake ? 2 : shook - 1     // it shivers on purpose
+        shook = [.shake, .shake2].contains(cat.look.frame) ? 2 : shook - 1     // it shivers on purpose
         if shook <= 0 { worst = max(worst, abs(moved - speed)) }
         (last, speed) = (cat.look.position.x, moved)
     }

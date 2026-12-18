@@ -6,12 +6,15 @@ import Foundation
 public struct Cat: Sendable {
     /// The names are the picture files'.
     public enum Frame: String, CaseIterable, Sendable {
-        case sit, half, blink, lookLeft, lookRight, lookUp, tilt, swipe, peek, peek2, play, paw, dig, shake
+        case sit, half, blink, lookLeft, lookRight, lookUp, tilt, swipe
+        case peek, peek2, peek3, peek4                                     // leaning out, further each
+        case play, play2, play3, play4                                     // with a snowball
+        case paw, paw2, dig, dig2, shake, shake2
         case rise1, rise2, rise3, rise4, rise5, rise6, rise7, rise8          // from sitting to standing
         case roll1, roll2, roll3, roll4, roll5, roll6, roll7, roll8
         case run1, run2, run3, run4, run5, run6, run7, run8, walk1, walk2, walk3, walk4, walk5, walk6, walk7
         case ready, ready2, leap, soar, fly, drop, land, land2               // a jump, in order
-        case swing1, swing2, swing3, swing6, swing7, hang3, fall, pet
+        case swing1, swing2, swing3, swing6, swing7, hang3, fall, fall2, pet
     }
 
     /// Everything needed to draw it. Unchanged means there is nothing to redraw.
@@ -32,6 +35,8 @@ public struct Cat: Sendable {
     private static let run: [Frame] = [.run1, .run2, .run3, .run4, .run5, .run6, .run7, .run8]
     private static let walk: [Frame] = [.walk1, .walk2, .walk3, .walk4, .walk5, .walk6, .walk7]
 
+    private static let peeking: [Frame] = [.peek, .peek2, .peek2, .peek3, .peek2, .peek4]
+    private static let playing: [Frame] = [.play, .play2, .play3, .play, .play2, .play3, .play4, .play4]
     private static let rise: [Frame] = [.rise1, .rise2, .rise3, .rise4, .rise5, .rise6, .rise7, .rise8]
     private static let air: [Frame] = [.leap, .soar, .fly, .drop]
     private static let rising: Float = 0.4       // s, to stand up or to sit down
@@ -242,14 +247,16 @@ public struct Cat: Sendable {
             look.frame = age < 0.15 ? .roll1 : age < 0.3 ? .roll2
                 : age < 3.55 ? [Frame.roll3, .roll4, .roll5, .roll4][Int(age * 8) % 4]
                 : age < 3.7 ? .roll6 : age < 3.85 ? .roll7 : .roll8
-        case .play: look.frame = .play
+        case .play: look.frame = Cat.playing[min(Int(age), Cat.playing.count - 1)]
         case .happy:
             look.frame = .swipe
             look.position.y -= abs(sin(age * 8)) * 4
-        case .peek: look.frame = Int(age / 1.2) % 2 == 0 ? .peek : .peek2
+        case .peek: look.frame = Cat.peeking[min(Int(age / 0.85), Cat.peeking.count - 1)]
         case .frolic:     // paws at the snow, digs in head first, shakes itself dry
-            look.frame = age < 1.6 ? .paw : age < 3.6 ? .dig : .shake
-            if look.frame == .shake { look.position.x += Int(age * 15 + 0.5) % 2 == 0 ? 1.5 : -1.5 }
+            look.frame = age < 1.6 ? (Int(age * 3) % 2 == 0 ? .paw2 : .paw)
+                : age < 3.6 ? (Int(age * 8) % 2 == 0 ? .dig : .dig2)
+                : Int(age * 8) % 2 == 0 ? .shake : .shake2
+            if age >= 3.6 { look.position.x += Int(age * 15 + 0.5) % 2 == 0 ? 1.5 : -1.5 }
         case .jump:
             look.frame = age < 0.1 ? .ready : age < 0.2 ? .ready2
                 : age < 0.65 ? Cat.air[min(Int((age - 0.2) / 0.45 * 4), 3)] : age < 0.75 ? .land : .land2
@@ -258,7 +265,7 @@ public struct Cat: Sendable {
         // it gives a little where it comes down, and with every scrape of its digging
         if settles, act == .happy, age < 0.25 { look.squash = 0.1 * sin(.pi * age / 0.25) }
         if act == .jump, age > 0.65 { look.squash = 0.1 * sin(.pi * min((age - 0.65) / 0.2, 1)) }
-        if look.frame == .dig { look.squash = 0.05 * abs(sin(age * .pi * 4)) }
+        if look.frame == .dig || look.frame == .dig2 { look.squash = 0.05 * abs(sin(age * .pi * 4)) }
         if calm { look.squash = 0 }
     }
 
@@ -308,13 +315,13 @@ public struct Cat: Sendable {
             position = hold(cursor, look.frame, look.angle)
             position.y = min(position.y, ground - half)    // a low cursor drags it along the floor
         default:
-            look.frame = .fall
             look.angle *= max(0, 1 - 10 * dt)
             let before = position.y + half
             fallSpeed.y += 1400 * dt
             position += fallSpeed * dt
             let onDock = dock.map { position.x > $0.x && position.x < $0.x + $0.w && before <= $0.y + 1 } ?? false
             let floor = onDock ? dock?.y ?? ground : ground
+            look.frame = floor - (position.y + half) < 70 ? .fall2 : .fall      // legs reach for the ground
             if position.y + half >= floor {
                 position.y = floor - half
                 position.x = min(max(position.x, half), max(half, width - half))
