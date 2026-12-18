@@ -32,8 +32,14 @@ private func reads(_ polling: inout WindowPolling, from: Double, seconds: Double
     var polling = WindowPolling()
     let first = reads(&polling, from: 100, seconds: 0.5, mouseDown: true)
     let held = reads(&polling, from: 101, seconds: 1, mouseDown: true)
-    #expect(first == 30)
+    #expect((14...16).contains(first))     // a click alone is looked into 30 times a second, not 60
     #expect(held <= 6)
+}
+
+@Test func aClickAloneDoesNotRaiseTheFrameRate() {
+    var polling = WindowPolling()
+    _ = polling.shouldRead(at: 100, mouseDown: true)
+    #expect(!polling.isQuick(at: 100.01))
 }
 
 @Test func staysQuickForHalfASecondAfterTheLastMovement() {

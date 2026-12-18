@@ -1,8 +1,9 @@
 /// Listing the windows is the costliest thing the app does, so it is done every frame only
-/// while windows are actually moving, and just after the mouse button goes down.
+/// while windows are actually moving, and 30 times a second just after the mouse button goes down.
 public struct WindowPolling: Sendable {
     private var lastRead = -Double.infinity
-    private var quickUntil = -Double.infinity
+    private var movedUntil = -Double.infinity
+    private var clickedUntil = -Double.infinity
     private var wasDown = false
     private var lastFull = -Double.infinity
     private var seen: [WindowSnapshot] = []
@@ -16,10 +17,10 @@ public struct WindowPolling: Sendable {
     public mutating func force() { (lastRead, lastFull, movers) = (-.infinity, -.infinity, []) }
 
     /// A read found a window that had moved: keep reading every frame for a while.
-    public mutating func noteMovement(at now: Double) { quickUntil = now + 0.5 }
+    public mutating func noteMovement(at now: Double) { movedUntil = now + 0.5 }
 
     /// True while a window may be moving.
-    public func isQuick(at now: Double) -> Bool { now < quickUntil }
+    public func isQuick(at now: Double) -> Bool { now < movedUntil }
 
     /// The windows as they are now, or nil if it is not time to look. `all` lists everything;
     /// `only` finds just the asked windows, which is enough for most frames of a drag.
@@ -46,9 +47,11 @@ public struct WindowPolling: Sendable {
 
     public mutating func shouldRead(at now: Double, mouseDown: Bool) -> Bool {
         // a click may bring another window to the front: look at everything
-        if mouseDown, !wasDown { (quickUntil, lastFull, movers) = (now + 0.5, -.infinity, []) }
+        if mouseDown, !wasDown { (clickedUntil, lastFull, movers) = (now + 0.5, -.infinity, []) }
         wasDown = mouseDown
-        guard now < quickUntil || now - lastRead >= 0.199 else { return false }
+        // most clicks move nothing: watch closely, but not at the pace of a drag
+        let wait = isQuick(at: now) ? 0 : now < clickedUntil ? 0.032 : 0.199
+        guard now - lastRead >= wait else { return false }
         isStale = now - lastRead > 0.05
         lastRead = now
         return true
